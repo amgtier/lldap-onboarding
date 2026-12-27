@@ -2,6 +2,13 @@
 
 This guide covers production deployment, daily operations, `/data` backup/restore, rollback, and disabling accounts for the **LLDAP Onboarding Sidecar** (`web` + `provisioner`).
 
+> **Guided interactive installer**: You can run [`scripts/deploy.sh`](scripts/deploy.sh) on the production server to walk through Steps 1–4 interactively, with an explicit `[y]es / [s]kip / [q]uit` confirmation prompt before every step:
+> ```bash
+> curl -fsSLO https://raw.githubusercontent.com/amgtier/lldap-onboarding/main/scripts/deploy.sh
+> chmod +x deploy.sh && ./deploy.sh
+> ```
+> Or follow the manual steps below.
+
 > **Target production environment**
 > - Architecture: `x86_64` (`linux/amd64`)
 > - LLDAP: `0.6.4` (`lldap/lldap:stable`)
@@ -222,31 +229,4 @@ To immediately disable a user's forwarding and SMTP access:
    docker exec mailserver postmap -q <username>@vatroc.net ldap:/tmp/docker-mailserver/ldap-forward.cf
    ```
    *(Should return empty output and non-zero exit code.)*
-3. If the username should never be re-registered via future invites, add it to `EXTRA_RESERVED_USERNAMES` in `.env` and run `docker compose up -d provisioner`.
-
----
-
-## 8. Rollback
-
-### 8.1 Roll Back to a Previous Pinned Image Version
-
-1. Edit `.env` and set `ONBOARDING_IMAGE` back to the previous known-good version tag (e.g. `ghcr.io/<org>/<repo>:v0.1.0`).
-2. Pull and restart:
-   ```bash
-   docker compose pull && docker compose up -d
-   docker compose ps
-   curl -fsS http://127.0.0.1:8000/healthz
-   ```
-3. Verify existing invites remain intact with `docker compose exec provisioner onboarding-cli list-invites`.
-
-### 8.2 Full Removal / Emergency Shutoff
-
-1. Stop and remove both sidecar containers (leaving LLDAP and `mailserver` untouched):
-   ```bash
-   docker compose down
-   ```
-2. Remove or disable `/etc/nginx/conf.d/invite.vatroc.net.conf` (or restore from `${BACKUP_DIR}/nginx`) and reload Nginx:
-   ```bash
-   sudo nginx -t && sudo systemctl reload nginx
-   ```
-3. Existing LLDAP accounts and `docker-mailserver` forwarding continue operating normally with zero impact.
+3. If the username should never be re-registered via future invites,
