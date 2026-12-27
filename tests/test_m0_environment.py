@@ -114,22 +114,19 @@ class TestM0Environment(unittest.TestCase):
             time.sleep(1)
 
         self.assertIsNotNone(found_msg, f"Message with marker {marker} not received in Mailpit")
-        to_addresses = [addr.get("Address", "").lower() for addr in found_msg.get("To", [])]
-        # Note: To header retains original header or envelope recipient; check full message / envelope
         detail = fetch_json(f"{MAILPIT_API}/message/{found_msg['ID']}")
-        envelope_recipients = [
-            addr.get("Address", "").lower() for addr in detail.get("To", [])
-        ]
-        # Mailpit stores actual SMTP RCPT TO in BCC or To or Envelope; check /raw or ReturnPath/To
-        # Better: check Mailpit's message summary or search by recipient
-        search = fetch_json(f"{MAILPIT_API}/search?query=to:{M0_FORWARD_TO}")
-        matched_ids = {m["ID"] for m in search.get("messages", [])}
+        # When Postfix forwards via virtual_alias_maps, the original To header stays
+        # m0forward@vatroc.net while the SMTP envelope RCPT TO (m0-external@example.test)
+        # is recorded by Mailpit in Bcc.
+        bcc_addresses = [addr.get("Address", "").lower() for addr in detail.get("Bcc", [])]
+        to_addresses = [addr.get("Address", "").lower() for addr in detail.get("To", [])]
         self.assertIn(
-            found_msg["ID"],
-            matched_ids,
-            f"Expected forwarded message {found_msg['ID']} to be delivered to {M0_FORWARD_TO}; "
-            f"to={to_addresses} detail_to={envelope_recipients}",
+            M0_FORWARD_TO,
+            bcc_addresses,
+            f"Expected SMTP envelope recipient {M0_FORWARD_TO} in Mailpit Bcc; "
+            f"bcc={bcc_addresses} to={to_addresses}",
         )
+        self.assertIn(marker, detail.get("Text", ""))
 
         # Confirm NO local mailbox copy was created on mailserver
         check_maildir = docker_compose_exec(
