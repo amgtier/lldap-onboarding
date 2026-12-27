@@ -297,6 +297,8 @@ def create_web_app(
             base_path=cfg.base_path,
             mail_domain=cfg.mail_domain,
             allow_forward_email_override=cfg.allow_forward_email_override,
+            smtp_host=cfg.smtp_host,
+            account_portal_url=cfg.account_portal_url,
             **ctx,
         )
         return HTMLResponse(content=html, status_code=status_code)

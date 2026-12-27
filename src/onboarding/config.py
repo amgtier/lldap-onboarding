@@ -102,6 +102,8 @@ class WebConfig:
     provisioner_internal_token: str = field(default="", repr=False)
     web_csrf_secret: str = field(default="", repr=False)
     allow_forward_email_override: bool = True
+    smtp_host: str = "mail.vatroc.net"
+    account_portal_url: str = "https://dovecote.vatroc.net/"
     host: str = "0.0.0.0"
     port: int = 8000
 
@@ -121,8 +123,9 @@ class WebConfig:
             o.rstrip("/").lower()
             for o in _parse_csv(os.environ.get("ALLOWED_ORIGINS", "https://invite.vatroc.net"))
         )
+        mail_domain = os.environ.get("MAIL_DOMAIN", "vatroc.net").strip().lower()
         return cls(
-            mail_domain=os.environ.get("MAIL_DOMAIN", "vatroc.net").strip().lower(),
+            mail_domain=mail_domain,
             base_path=base_path,
             allowed_origins=origins,
             provisioner_url=os.environ.get("PROVISIONER_URL", "http://provisioner:8001").strip().rstrip("/"),
@@ -132,6 +135,10 @@ class WebConfig:
             allow_forward_email_override=_parse_bool(
                 os.environ.get("ALLOW_FORWARD_EMAIL_OVERRIDE"), True
             ),
+            smtp_host=os.environ.get("SMTP_HOST", f"mail.{mail_domain}").strip(),
+            account_portal_url=os.environ.get(
+                "ACCOUNT_PORTAL_URL", f"https://dovecote.{mail_domain}/"
+            ).strip(),
             host=os.environ.get("WEB_HOST", "0.0.0.0").strip(),
             port=int(os.environ.get("WEB_PORT", "8000")),
         )

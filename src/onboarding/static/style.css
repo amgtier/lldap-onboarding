@@ -29,7 +29,7 @@ body {
 }
 
 .card {
-  max-width: 480px;
+  max-width: 580px;
   margin: 0 auto;
   background: var(--card);
   border: 1px solid var(--border);
@@ -187,4 +187,192 @@ button[type="submit"]:hover {
 
 .copy-btn:hover {
   background: var(--accent-hover);
+}
+
+/* Staged onboarding stepper & setup guide */
+.stepper {
+  list-style: none;
+  margin: 0 0 1.4rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.4rem;
+}
+
+.step-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.78rem;
+  padding: 0.35rem 0.25rem;
+  border-radius: 6px;
+}
+
+.step-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+  width: 100%;
+}
+
+.step-num {
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.8rem;
+  margin-bottom: 0.25rem;
+  background: #ffffff;
+}
+
+.step-item.is-active {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.step-item.is-active .step-num {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.step-item.is-done {
+  color: var(--ok-text);
+}
+
+.step-item.is-done .step-num {
+  border-color: var(--ok-text);
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.stage-panel[hidden] {
+  display: none;
+}
+
+.stage-panel h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.15rem;
+}
+
+.stage-panel h3 {
+  margin: 1.15rem 0 0.35rem;
+  font-size: 0.98rem;
+}
+
+.guide-steps {
+  padding-left: 1.25rem;
+  margin: 0.5rem 0 1rem;
+  font-size: 0.93rem;
+}
+
+.guide-steps li {
+  margin-bottom: 0.55rem;
+}
+
+.guide-steps ul {
+  padding-left: 1.2rem;
+  margin-top: 0.35rem;
+}
+
+.config-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.65rem 0;
+  font-size: 0.88rem;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.config-table th,
+.config-table td {
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.config-table tr:last-child th,
+.config-table tr:last-child td {
+  border-bottom: none;
+}
+
+.config-table th {
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.copy-inline-btn {
+  padding: 0.2rem 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #ffffff;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.copy-inline-btn:hover {
+  background: #eff6ff;
+  border-color: var(--accent);
+}
+
+.tip-box {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  border-radius: 6px;
+  padding: 0.75rem 0.9rem;
+  font-size: 0.88rem;
+  margin: 1rem 0;
+}
+
+.stage-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.nav-btn {
+  padding: 0.65rem 1rem;
+  border-radius: 6px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.nav-btn-primary {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.nav-btn-primary:hover {
+  background: var(--accent-hover);
+}
+
+.nav-btn-secondary {
+  background: #ffffff;
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.nav-btn-secondary:hover {
+  background: #f8fafc;
 }

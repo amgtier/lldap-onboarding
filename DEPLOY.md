@@ -229,4 +229,39 @@ To immediately disable a user's forwarding and SMTP access:
    - **Option A (Disable while keeping audit history)**:
      1. Clear the `mailForward` attribute (stops Postfix `ldap-forward.cf` forwarding immediately).
      2. Reset the user's password to a random discarded value (revokes Dovecot SASL / SMTP submission and LDAP bind).
-     3. **Strongly recommended**: clear or rename `email` as well so incoming mail bounces rather than falling through to local Dovecot mailbox delivery via `ldap/users.c
+     3. **Strongly recommended**: clear or rename `email` as well so incoming mail bounces rather than falling through to local Dovecot mailbox delivery via `ldap/users.cf` once `mailForward` is removed.
+   - **Option B (Permanent removal / test account cleanup)**:
+     1. Click **Delete user** in LLDAP Web UI (removes user, `mailForward`, and credentials immediately).
+2. Verify Postfix no longer forwards for that address:
+   ```bash
+   docker exec mailserver postmap -q <username>@vatroc.net ldap:/tmp/docker-mailserver/ldap-forward.cf
+   ```
+   *(Should return empty output and non-zero exit code.)*
+3. If the username should never be re-registered via future invites, add it to `EXTRA_RESERVED_USERNAMES` in `.env` and run `docker compose up -d provisioner`.
+
+---
+
+## 8. Rollback
+
+### 8.1 Roll Back to a Previous Pinned Image Version
+
+1. Edit `.env` and set `ONBOARDING_IMAGE` back to the previous known-good version tag (e.g. `ghcr.io/<org>/<repo>:v0.1.0`).
+2. Pull and restart:
+   ```bash
+   docker compose pull && docker compose up -d
+   docker compose ps
+   curl -fsS http://127.0.0.1:8000/healthz
+   ```
+3. Verify existing invites remain intact with `docker compose exec provisioner onboarding-cli list-invites`.
+
+### 8.2 Full Removal / Emergency Shutoff
+
+1. Stop and remove both sidecar containers (leaving LLDAP and `mailserver` untouched):
+   ```bash
+   docker compose down
+   ```
+2. Remove or disable `/etc/nginx/conf.d/invite.vatroc.net.conf` (or restore from `${BACKUP_DIR}/nginx`) and reload Nginx:
+   ```bash
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+3. Existing LLDAP accounts and `docker-mailserver` forwarding continue operating normally with zero impact.

@@ -113,6 +113,7 @@ def test_security_headers_and_invite_form_rendering() -> None:
     assert "2099-01-01 00:00 UTC" in resp.text
     assert 'id="password-match-error"' in resp.text
     assert 'src="/mail/static/app.js"' in resp.text
+    assert 'class="stepper"' in resp.text
     assert 'name="csrf_token"' in resp.text
 
     js_resp = client.get("/mail/static/app.js")
@@ -120,6 +121,8 @@ def test_security_headers_and_invite_form_rendering() -> None:
     assert "javascript" in js_resp.headers["content-type"]
     assert "Passwords do not match." in js_resp.text
     assert "navigator.clipboard" in js_resp.text
+    assert "staged-wizard" in js_resp.text
+    assert "data-copy-value" in js_resp.text
 
 
 def test_autoescape_prevents_xss_in_error_and_form() -> None:
@@ -255,6 +258,17 @@ def test_tampered_extra_fields_are_ignored_and_not_forwarded() -> None:
     assert stub.redeem_calls[0]["forward_email"] == "pilot@example.org"
     assert "ValidPassword12345!" not in resp.text
     assert token not in resp.text
+    # Staged post-signup Gmail & management guide checks
+    assert 'class="staged-wizard"' in resp.text
+    assert 'data-stage-panel="2"' in resp.text
+    assert 'data-stage-panel="3"' in resp.text
+    assert 'data-stage-panel="4"' in resp.text
+    assert "mail.vatroc.net" in resp.text
+    assert "465" in resp.text
+    assert "pilot01@vatroc.net" in resp.text
+    assert "https://dovecote.vatroc.net/" in resp.text
+    assert 'data-copy-value="mail.vatroc.net"' in resp.text
+    assert 'data-copy-value="pilot01@vatroc.net"' in resp.text
 
 
 def test_web_logs_and_errors_never_leak_password_or_token(caplog: pytest.LogCaptureFixture) -> None:

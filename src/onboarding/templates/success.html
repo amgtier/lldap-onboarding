@@ -1,21 +1,166 @@
 {% extends "base.html" %}
 
-{% block title %}Account Created{% endblock %}
+{% block title %}Account Created — Setup Guide{% endblock %}
 
 {% block content %}
-<h1>Account Created</h1>
-<div class="alert alert-success" role="status">
-  Your forwarding email account is ready.
+<div class="staged-wizard" data-initial-stage="2">
+  <ol class="stepper" aria-label="Onboarding steps">
+    <li class="step-item is-done">
+      <span class="step-num">✓</span>
+      <span class="step-label">建立帳號</span>
+    </li>
+    <li class="step-item is-active" data-step-indicator="2">
+      <button type="button" class="step-btn" data-stage-go="2" aria-current="step">
+        <span class="step-num">2</span>
+        <span class="step-label">Gmail 寄信設定</span>
+      </button>
+    </li>
+    <li class="step-item" data-step-indicator="3">
+      <button type="button" class="step-btn" data-stage-go="3">
+        <span class="step-num">3</span>
+        <span class="step-label">防垃圾信篩選器</span>
+      </button>
+    </li>
+    <li class="step-item" data-step-indicator="4">
+      <button type="button" class="step-btn" data-stage-go="4">
+        <span class="step-num">4</span>
+        <span class="step-label">日常管理</span>
+      </button>
+    </li>
+  </ol>
+
+  <div class="alert alert-success" role="status">
+    <strong>帳號建立完成！</strong> 寄到 <strong>{{ email }}</strong> 的信件會即時自動轉寄至 <strong>{{ forward_email }}</strong>（伺服器不保留副本）。請先完成下方 Gmail 設定再關閉此頁面（一次性邀請連結已失效）。
+  </div>
+
+  <!-- Stage 2: Gmail Send Mail As (SMTP) -->
+  <section class="stage-panel" data-stage-panel="2">
+    <h2>步驟二：在 Gmail 設定「用 @{{ mail_domain }} 寄信」</h2>
+    <p class="subtitle">
+      你的收信轉寄與密碼已在剛才自動設定完成並立即生效！接下來照著以下步驟，就可以直接在 Gmail 網頁版或手機 App 以 <strong>{{ email }}</strong> 的身分寄信與回信。
+    </p>
+
+    <ol class="guide-steps">
+      <li>打開電腦版 <strong>Gmail</strong>。</li>
+      <li>點擊右上角的 <strong>齒輪圖示（設定）</strong> → <strong>查看所有設定 (See all settings)</strong>。</li>
+      <li>切換到上方的 <strong>「帳戶和匯入」(Accounts and Import)</strong> 分頁。</li>
+      <li>找到 <strong>「透過這個地址寄送郵件」(Send mail as)</strong>，點擊 <strong>「新增另一個電子郵件地址」(Add another email address)</strong>。</li>
+      <li>
+        在跳出的視窗中填寫：
+        <ul>
+          <li><strong>名稱</strong>：收件人看到的顯示名稱（例如：英文名或職稱）。</li>
+          <li><strong>電子郵件地址</strong>：<code>{{ email }}</code> <button type="button" class="copy-inline-btn" data-copy-value="{{ email }}">複製</button></li>
+          <li>維持預設勾選「視為別名」，點擊 <strong>「下一步」</strong>。</li>
+        </ul>
+      </li>
+      <li>
+        在 <strong>SMTP 伺服器</strong>設定頁面填入以下資訊：
+        <table class="config-table">
+          <tbody>
+            <tr>
+              <th>SMTP 伺服器</th>
+              <td><code>{{ smtp_host }}</code></td>
+              <td><button type="button" class="copy-inline-btn" data-copy-value="{{ smtp_host }}">複製</button></td>
+            </tr>
+            <tr>
+              <th>連接埠 (Port)</th>
+              <td><code>465</code></td>
+              <td><button type="button" class="copy-inline-btn" data-copy-value="465">複製</button></td>
+            </tr>
+            <tr>
+              <th>使用者名稱</th>
+              <td><code>{{ email }}</code></td>
+              <td><button type="button" class="copy-inline-btn" data-copy-value="{{ email }}">複製</button></td>
+            </tr>
+            <tr>
+              <th>密碼</th>
+              <td colspan="2">剛才在步驟一設定的密碼</td>
+            </tr>
+            <tr>
+              <th>加密方式</th>
+              <td colspan="2"><strong>使用 SSL 的安全連線 (Secured connection using SSL)</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </li>
+      <li>點擊 <strong>「新增帳戶」(Add Account)</strong>。</li>
+      <li><strong>完成驗證</strong>：Google 會寄一封驗證信到 <code>{{ email }}</code>，系統會自動轉寄到 <code>{{ forward_email }}</code>。打開驗證信並點擊確認連結（或填入驗證碼）即可完成。</li>
+    </ol>
+
+    <div class="tip-box">
+      <strong>小技巧：</strong>設定完成後，可在 <strong>帳戶和匯入 → 回覆郵件時</strong> 選擇 <strong>「使用接收郵件的地址回覆」</strong>，以後別人寄到 <code>@{{ mail_domain }}</code> 的信，按下回覆就會自動用 <code>{{ email }}</code> 回信。
+    </div>
+
+    <div class="stage-nav">
+      <span></span>
+      <button type="button" class="nav-btn nav-btn-primary" data-stage-go="3">下一步：設定防垃圾信篩選器 →</button>
+    </div>
+  </section>
+
+  <!-- Stage 3: Gmail Anti-Spam Filter -->
+  <section class="stage-panel" data-stage-panel="3">
+    <h2>步驟三：設定 Gmail 篩選器（避免轉寄信掉進垃圾郵件匣）</h2>
+    <p class="subtitle">
+      外部信件經由伺服器轉寄時，Gmail 有時可能誤判為垃圾郵件。強烈建議花 30 秒建立篩選器：
+    </p>
+
+    <ol class="guide-steps">
+      <li>在 Gmail 上方搜尋欄，點擊最右側的 <strong>「顯示搜尋選項」</strong>（篩選圖示）。</li>
+      <li>
+        在 <strong>「收件者 (To)」</strong> 欄位填入 <code>{{ email }}</code>
+        <button type="button" class="copy-inline-btn" data-copy-value="{{ email }}">複製</button>
+        （或填 <code>@{{ mail_domain }}</code>
+        <button type="button" class="copy-inline-btn" data-copy-value="@{{ mail_domain }}">複製</button>）。
+      </li>
+      <li>點擊右下角的 <strong>「建立篩選器」(Create filter)</strong>。</li>
+      <li>勾選 <strong>「絕不將其傳送到垃圾郵件」(Never send it to Spam)</strong>。</li>
+      <li>點擊 <strong>「建立篩選器」(Create filter)</strong> 儲存。</li>
+    </ol>
+
+    <div class="stage-nav">
+      <button type="button" class="nav-btn nav-btn-secondary" data-stage-go="2">← 上一步</button>
+      <button type="button" class="nav-btn nav-btn-primary" data-stage-go="4">下一步：日常管理與常見問題 →</button>
+    </div>
+  </section>
+
+  <!-- Stage 4: Done & FAQ / Account Management -->
+  <section class="stage-panel" data-stage-panel="4">
+    <h2>完成！常見問題與日常管理</h2>
+    <dl class="summary">
+      <dt>你的新信箱地址</dt>
+      <dd>{{ email }}</dd>
+      <dt>收信轉寄目標</dt>
+      <dd>{{ forward_email }}</dd>
+      <dt>帳號管理網頁</dt>
+      <dd>
+        <a class="action-link" href="{{ account_portal_url }}" target="_blank" rel="noopener noreferrer">{{ account_portal_url }}</a>
+      </dd>
+    </dl>
+
+    <div class="faq-list">
+      <h3>Q1：如果忘記密碼怎麼辦？</h3>
+      <ol class="guide-steps">
+        <li>前往 <a class="action-link" href="{{ account_portal_url }}" target="_blank" rel="noopener noreferrer">{{ account_portal_url }}</a>。</li>
+        <li>在登入畫面點選 <strong>Forgot password?</strong>。</li>
+        <li>輸入帳號或 <code>{{ email }}</code>，系統會透過 <code>noreply@{{ mail_domain }}</code> 寄送重設密碼連結到你的轉寄信箱。</li>
+        <li>點開連結設定新密碼即可。</li>
+      </ol>
+
+      <h3>Q2：修改密碼後，Gmail 突然不能寄信了？</h3>
+      <p class="subtitle">
+        只要在帳號管理網頁改過密碼，就必須同步更新 Gmail 的 SMTP 密碼：打開 Gmail <strong>設定 → 帳戶和匯入 → 透過這個地址寄送郵件</strong>，點擊 <code>{{ email }}</code> 右側的 <strong>「編輯資訊」(edit info)</strong> → 下一步 → 輸入新密碼並儲存。
+      </p>
+
+      <h3>Q3：想更換轉寄的信箱怎麼辦？</h3>
+      <p class="subtitle">
+        登入 <a class="action-link" href="{{ account_portal_url }}" target="_blank" rel="noopener noreferrer">{{ account_portal_url }}</a>，在個人資料修改 <code>mailForward</code> 欄位並儲存即可立即生效，無需通知管理員。
+      </p>
+    </div>
+
+    <div class="stage-nav">
+      <button type="button" class="nav-btn nav-btn-secondary" data-stage-go="3">← 上一步</button>
+      <button type="button" class="nav-btn nav-btn-secondary" data-stage-go="2">回到步驟二（SMTP 設定）</button>
+    </div>
+  </section>
 </div>
-
-<dl class="summary">
-  <dt>New Email Address</dt>
-  <dd>{{ email }}</dd>
-  <dt>Forwards To</dt>
-  <dd>{{ forward_email }}</dd>
-</dl>
-
-<p class="subtitle">
-  This invitation link has been consumed and can no longer be reused.
-</p>
 {% endblock %}

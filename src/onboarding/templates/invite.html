@@ -3,6 +3,25 @@
 {% block title %}Create @{{ mail_domain }} Forwarding Account{% endblock %}
 
 {% block content %}
+<ol class="stepper" aria-label="Onboarding steps">
+  <li class="step-item is-active" aria-current="step">
+    <span class="step-num">1</span>
+    <span class="step-label">建立帳號</span>
+  </li>
+  <li class="step-item">
+    <span class="step-num">2</span>
+    <span class="step-label">Gmail 寄信設定</span>
+  </li>
+  <li class="step-item">
+    <span class="step-num">3</span>
+    <span class="step-label">防垃圾信篩選器</span>
+  </li>
+  <li class="step-item">
+    <span class="step-num">4</span>
+    <span class="step-label">日常管理</span>
+  </li>
+</ol>
+
 <h1>Create Your @{{ mail_domain }} Account</h1>
 <p class="subtitle">
   Mail sent to your new address is forwarded directly to your forwarding inbox (no copy is kept on the server).
@@ -63,7 +82,7 @@
     maxlength="128"
     autocomplete="new-password"
   >
-  <span class="hint">At least 12 characters and different from your username.</span>
+  <span class="hint">At least 12 characters and different from your username. Remember this password for Gmail SMTP setup in Step 2.</span>
 
   <label for="password_confirm">Confirm Password</label>
   <input
@@ -79,6 +98,6 @@
     Passwords do not match.
   </span>
 
-  <button type="submit">Create Account</button>
+  <button type="submit">Create Account &amp; Continue →</button>
 </form>
 {% endblock %}

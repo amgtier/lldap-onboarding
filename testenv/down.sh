@@ -14,4 +14,5 @@ else
 fi
 
 rm -f "${SCRIPT_DIR}/dms-config/ldap-forward.cf" "${ENV_FILE}"
-rm -rf "${SCRIPT_DIR}/dms-config/ssl" "${SCRIPT_DIR}/.runt
+rm -rf "${SCRIPT_DIR}/dms-config/ssl" "${SCRIPT_DIR}/.runtime"
+echo "[testenv] Cleaned."
