@@ -1,0 +1,1 @@
+virtual_alias_maps = texthash:/etc/postfix/virtual, ldap:/tmp/docker-mailserver/ldap-forward.cf

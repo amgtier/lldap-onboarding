@@ -1,0 +1,95 @@
+services:
+  lldap:
+    image: lldap/lldap:v0.6.4
+    hostname: lldap
+    environment:
+      - UID=1000
+      - GID=1000
+      - TZ=UTC
+      - LLDAP_JWT_SECRET=${TEST_LLDAP_JWT_SECRET}
+      - LLDAP_KEY_SEED=${TEST_LLDAP_KEY_SEED}
+      - LLDAP_LDAP_BASE_DN=dc=vatroc,dc=net
+      - LLDAP_LDAP_USER_DN=admin
+      - LLDAP_LDAP_USER_PASS=${TEST_LLDAP_ADMIN_PW}
+      - LLDAP_HTTP_URL=http://lldap:17170
+      - LLDAP_VERBOSE=false
+    ports:
+      - "127.0.0.1:17170:17170"
+      - "127.0.0.1:13890:3890"
+    volumes:
+      - lldap_data:/data
+    networks:
+      - lldap_net
+    healthcheck:
+      test: ["CMD", "/app/lldap", "healthcheck", "--config-file", "/data/lldap_config.toml"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    hostname: mailpit
+    environment:
+      - MP_SMTP_AUTH_ACCEPT_ANY=1
+      - MP_SMTP_AUTH_ALLOW_INSECURE=1
+    ports:
+      - "127.0.0.1:18025:8025"
+    networks:
+      - lldap_net
+
+  mailserver:
+    image: ghcr.io/docker-mailserver/docker-mailserver:18.1.1
+    hostname: mail.vatroc.net
+    cap_add:
+      - NET_ADMIN
+    environment:
+      - OVERRIDE_HOSTNAME=mail.vatroc.net
+      - LOG_LEVEL=info
+      - ACCOUNT_PROVISIONER=LDAP
+      - LDAP_SERVER_HOST=ldap://lldap:3890
+      - LDAP_SEARCH_BASE=ou=people,dc=vatroc,dc=net
+      - LDAP_BIND_DN=uid=bind_user,ou=people,dc=vatroc,dc=net
+      - LDAP_BIND_PW=${TEST_BIND_USER_PW}
+      - POSTFIX_USERS_QUERY_FILTER=(&(objectClass=person)(mail=%s))
+      - POSTFIX_ALIASES_QUERY_FILTER=(&(objectClass=person)(mail=%s))
+      - POSTFIX_GROUPS_QUERY_FILTER=(&(objectClass=groupOfUniqueNames)(mail=%s))
+      - POSTFIX_DOMAINS_QUERY_FILTER=(|(mail=*@%s)(uid=*@%s))
+      - DOVECOT_USER_FILTER=(&(objectClass=person)(mail=%{user}))
+      - DOVECOT_AUTH_BIND=yes
+      - DOVECOT_USERDB_FIELDS=home = /var/mail/%{user | domain}/%{user | username}, uid = 5000, gid = 5000
+      - DOVECOT_USER_ATTRS==home=/var/mail/%d/%n,=uid=5000,=gid=5000
+      - ENABLE_SRS=1
+      - SPOOF_PROTECTION=1
+      - DMS_TRUSTED_NETWORKS=subnet
+      - ENABLE_IMAP=1
+      - ENABLE_POP3=1
+      - ENABLE_OPENDKIM=0
+      - ENABLE_OPENDMARC=0
+      - ENABLE_CLAMAV=0
+      - ENABLE_RSPAMD=0
+      - ENABLE_FAIL2BAN=0
+      # Test-only outbound relay: ALL external mail goes to Mailpit, never the real internet
+      - DEFAULT_RELAY_HOST=[mailpit]:1025
+    ports:
+      - "127.0.0.1:10025:25"
+      - "127.0.0.1:10587:587"
+    volumes:
+      - ./dms-config:/tmp/docker-mailserver
+      - dms_mail_data:/var/mail
+      - dms_mail_state:/var/mail-state
+      - dms_mail_logs:/var/log/mail
+    depends_on:
+      - lldap
+      - mailpit
+    networks:
+      - lldap_net
+
+volumes:
+  lldap_data:
+  dms_mail_data:
+  dms_mail_state:
+  dms_mail_logs:
+
+networks:
+  lldap_net:
+    driver: bridge

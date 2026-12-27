@@ -1,0 +1,29 @@
+# Secrets & local runtime files
+.env
+*.env.local
+testenv/.env.test
+testenv/dms-config/ldap-forward.cf
+testenv/.runtime/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# SQLite local data
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# OS / Editor
+.DS_Store
+*.swp
+.idea/
+.vscode/

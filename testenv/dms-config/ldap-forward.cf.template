@@ -1,0 +1,8 @@
+server_host = ldap://lldap:3890
+search_base = ou=people,dc=vatroc,dc=net
+version = 3
+bind = yes
+bind_dn = uid=bind_user,ou=people,dc=vatroc,dc=net
+bind_pw = __TEST_BIND_USER_PW__
+query_filter = (&(objectClass=person)(mail=%s)(mailForward=*))
+result_attribute = mailForward
