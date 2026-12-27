@@ -172,6 +172,15 @@ class ProvisionerService:
                 error_code="directory_error",
                 message="Directory service error while creating account. Please try again.",
             )
+        except Exception:
+            logger.error("Unexpected error during createUser for invite %s", invite.id)
+            self._db.record_claim_failure(invite.id, "create_user_unexpected")
+            return RedeemResponse(
+                ok=False,
+                status_code=503,
+                error_code="provisioning_uncertain",
+                message="Unexpected error during account creation. Please contact an administrator.",
+            )
 
         # Step 4: Optional server-configured groups + LDAP Password Modify
         try:
@@ -209,6 +218,17 @@ class ProvisionerService:
                 status_code=502,
                 error_code="password_set_failed",
                 message="Failed to finish account setup. Please try again or contact an administrator.",
+            )
+        except Exception:
+            logger.error("Unexpected error during post-create setup for invite %s", invite.id)
+            return self._rollback_after_create(
+                invite_id=invite.id,
+                handle=created_handle,
+                keep_claimed=True,
+                error_note="post_create_unexpected",
+                status_code=503,
+                error_code="provisioning_uncertain",
+                message="Unexpected error during account setup. Please contact an administrator.",
             )
 
         # Step 5: Mark token used and retire handle

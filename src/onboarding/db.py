@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import secrets
 import sqlite3
 from contextlib import contextmanager
@@ -68,7 +69,6 @@ class InviteDB:
             check_same_thread=False,
         )
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA busy_timeout=5000;")
         conn.execute("PRAGMA synchronous=NORMAL;")
         conn.execute("PRAGMA foreign_keys=ON;")
@@ -91,7 +91,10 @@ class InviteDB:
             conn.close()
 
     def _init_schema(self) -> None:
-        with self._write_tx() as conn:
+        conn = self._connect()
+        try:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("BEGIN IMMEDIATE;")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS invites (
@@ -112,6 +115,19 @@ class InviteDB:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_invites_status ON invites (status);"
             )
+            conn.execute("COMMIT;")
+        except Exception:
+            try:
+                conn.execute("ROLLBACK;")
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            conn.close()
+        try:
+            os.chmod(self.db_path, 0o600)
+        except OSError:
+            pass
 
     @staticmethod
     def _row_to_record(row: sqlite3.Row) -> InviteRecord:

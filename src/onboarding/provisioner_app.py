@@ -9,6 +9,7 @@ Exposes ONLY:
 
 from __future__ import annotations
 
+import hmac
 import logging
 
 import uvicorn
@@ -75,12 +76,50 @@ def create_provisioner_app(
             },
         )
 
+    @app.exception_handler(Exception)
+    async def sanitized_500_handler(
+        request: Request,
+        exc: Exception,
+    ) -> JSONResponse:
+        logging.getLogger("onboarding.provisioner").error(
+            "Unhandled internal error on %s", request.url.path
+        )
+        return JSONResponse(
+            status_code=500,
+            content={
+                "ok": False,
+                "error_code": "internal_error",
+                "message": "Internal provisioning error.",
+            },
+        )
+
+    def _verify_internal_auth(request: Request) -> JSONResponse | None:
+        if not cfg.internal_auth_token:
+            return None
+        auth = request.headers.get("authorization", "")
+        prefix = "Bearer "
+        if not auth.startswith(prefix) or not hmac.compare_digest(
+            auth[len(prefix):], cfg.internal_auth_token
+        ):
+            return JSONResponse(
+                status_code=401,
+                content={
+                    "ok": False,
+                    "error_code": "unauthorized",
+                    "message": "Unauthorized internal caller.",
+                },
+            )
+        return None
+
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
     @app.post("/internal/check")
-    def check_token(payload: CheckRequest) -> JSONResponse:
+    def check_token(request: Request, payload: CheckRequest) -> JSONResponse:
+        auth_err = _verify_internal_auth(request)
+        if auth_err is not None:
+            return auth_err
         result = service.check(payload.token)
         return JSONResponse(
             status_code=result.status_code,
@@ -93,7 +132,10 @@ def create_provisioner_app(
         )
 
     @app.post("/internal/redeem")
-    def redeem_token(payload: RedeemRequest) -> JSONResponse:
+    def redeem_token(request: Request, payload: RedeemRequest) -> JSONResponse:
+        auth_err = _verify_internal_auth(request)
+        if auth_err is not None:
+            return auth_err
         result = service.redeem(
             token=payload.token,
             username=payload.username,

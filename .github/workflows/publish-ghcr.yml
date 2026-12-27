@@ -22,6 +22,7 @@ jobs:
           docker run --rm --read-only --tmpfs /tmp lldap-onboarding:ci-test \
             pytest -o cache_dir=/tmp/.pytest_cache \
             tests/test_m1_db.py \
+            tests/test_m1_provisioner.py \
             tests/test_m1_cli.py \
             tests/test_m2_web.py \
             -v

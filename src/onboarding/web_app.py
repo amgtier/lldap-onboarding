@@ -113,16 +113,22 @@ class ProvisionerHTTPClient:
         self,
         base_url: str,
         timeout_seconds: float = 10.0,
+        internal_auth_token: str = "",
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout = float(timeout_seconds)
+        self._internal_auth_token = internal_auth_token
         self._transport = transport
 
     def _client(self) -> httpx.Client:
+        headers = {}
+        if self._internal_auth_token:
+            headers["Authorization"] = f"Bearer {self._internal_auth_token}"
         return httpx.Client(
             base_url=self._base_url,
             timeout=self._timeout,
+            headers=headers,
             transport=self._transport,
         )
 
@@ -161,6 +167,7 @@ def create_web_app(
     prov = provisioner_client or ProvisionerHTTPClient(
         base_url=cfg.provisioner_url,
         timeout_seconds=cfg.provisioner_timeout_seconds,
+        internal_auth_token=cfg.provisioner_internal_token,
     )
 
     jinja = Environment(
@@ -201,6 +208,21 @@ def create_web_app(
             )
         )
 
+    @app.exception_handler(Exception)
+    async def sanitized_500_handler(
+        request: Request,
+        exc: Exception,
+    ) -> HTMLResponse:
+        logger.error("Unhandled internal error in web service")
+        return _apply_security_headers(
+            render(
+                "error.html",
+                status_code=500,
+                heading="Internal Error",
+                error_message="An unexpected error occurred. Please try again or contact an administrator.",
+            )
+        )
+
     base = cfg.base_path
 
     @app.get("/healthz")
@@ -215,8 +237,8 @@ def create_web_app(
     def show_invite_form(token: str) -> HTMLResponse:
         try:
             status_code, data = prov.check(token)
-        except httpx.HTTPError:
-            logger.error("Provisioner unreachable during invite check")
+        except (httpx.HTTPError, ValueError):
+            logger.error("Provisioner unreachable or returned invalid response during invite check")
             return render(
                 "error.html",
                 status_code=503,
@@ -301,8 +323,8 @@ def create_web_app(
                 heading="Request Timed Out",
                 error_message="Account creation timed out. Please contact an administrator before retrying.",
             )
-        except httpx.HTTPError:
-            logger.error("Provisioner transport error during redeem")
+        except (httpx.HTTPError, ValueError):
+            logger.error("Provisioner transport or response error during redeem")
             return render(
                 "error.html",
                 status_code=503,

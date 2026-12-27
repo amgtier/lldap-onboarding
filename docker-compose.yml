@@ -38,8 +38,11 @@ services:
       - MAILSERVER_ALIASES_FILE=${MAILSERVER_ALIASES_FILE:-}
       - ALLOW_FORWARD_EMAIL_OVERRIDE=${ALLOW_FORWARD_EMAIL_OVERRIDE:-true}
       - LLDAP_TIMEOUT_SECONDS=${LLDAP_TIMEOUT_SECONDS:-10}
+      - PROVISIONER_INTERNAL_TOKEN=${PROVISIONER_INTERNAL_TOKEN:?PROVISIONER_INTERNAL_TOKEN is required}
     volumes:
       - ./onboarding/data:/data
+      # Optional: mount mailserver aliases file read-only when MAILSERVER_ALIASES_FILE is set
+      # - /path/to/dms/config/postfix-virtual.cf:/etc/onboarding/postfix-virtual.cf:ro
     networks:
       - onboarding_internal
       - lldap_network
@@ -68,6 +71,7 @@ services:
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://invite.vatroc.net}
       - PROVISIONER_URL=http://provisioner:8001
       - PROVISIONER_TIMEOUT_SECONDS=${PROVISIONER_TIMEOUT_SECONDS:-10}
+      - PROVISIONER_INTERNAL_TOKEN=${PROVISIONER_INTERNAL_TOKEN:?PROVISIONER_INTERNAL_TOKEN is required}
       - WEB_CSRF_SECRET=${WEB_CSRF_SECRET:?WEB_CSRF_SECRET is required}
       - ALLOW_FORWARD_EMAIL_OVERRIDE=${ALLOW_FORWARD_EMAIL_OVERRIDE:-true}
       - WEB_HOST=0.0.0.0

@@ -207,3 +207,17 @@ def test_web_logs_and_errors_never_leak_password_or_token(caplog: pytest.LogCapt
 def test_web_config_has_zero_lldap_fields() -> None:
     field_names = set(WebConfig.__dataclass_fields__.keys())
     assert not any("lldap" in f.lower() for f in field_names)
+
+
+def test_web_handles_non_json_provisioner_error_with_security_headers() -> None:
+    class BadJsonProv(RecordingProvisionerClient):
+        def check(self, token: str):
+            raise ValueError("Expecting value: line 1 column 1 (char 0)")
+
+    _, _, client = _make_web_app(BadJsonProv())
+    resp = client.get("/mail/invite/tok_badjson_12345")
+    assert resp.status_code == 503
+    assert resp.headers["referrer-policy"] == "no-referrer"
+    assert "no-store" in resp.headers["cache-control"]
+    assert "default-src 'none'" in resp.headers["content-security-policy"]
+    assert "tok_badjson_12345" not in resp.text

@@ -285,6 +285,8 @@ class TestM2ContainerIsolation(unittest.TestCase):
         self.assertIn("limit_req zone=", conf)
         self.assertIn("location ^~ /mail/invite/", conf)
         self.assertIn("access_log off;", conf)
+        self.assertIn("limit_req_log_level info;", conf)
+        self.assertIn("error_log /dev/null crit;", conf)
         self.assertIn("proxy_pass http://127.0.0.1:8000;", conf)
         # Ensure error_log does NOT use debug level
         self.assertNotRegex(conf, r"error_log\s+\S+\s+debug\b")

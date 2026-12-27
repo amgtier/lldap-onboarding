@@ -94,7 +94,11 @@ Edit `.env` and set:
   ```bash
   python3 -c "import secrets; print(secrets.token_hex(32))"
   ```
-- `EXTRA_RESERVED_USERNAMES` — add any extra usernames to block (e.g. existing `@vatroc.net` aliases in `/etc/postfix/virtual`).
+- `PROVISIONER_INTERNAL_TOKEN` — generate a separate 64 random hex char bearer secret authenticating `web` -> `provisioner` (prevents other containers on `LLDAP_DOCKER_NETWORK` from calling `provisioner:8001` directly):
+  ```bash
+  python3 -c "import secrets; print(secrets.token_hex(32))"
+  ```
+- `EXTRA_RESERVED_USERNAMES` — add any extra usernames to block (e.g. existing `@vatroc.net` aliases in `/etc/postfix/virtual`). If using `MAILSERVER_ALIASES_FILE`, uncomment the read-only bind-mount in `docker-compose.yml` (`provisioner` fails closed at startup if `MAILSERVER_ALIASES_FILE` is set to a non-existent path).
 - `LLDAP_LDAP_URL` — use `ldaps://lldap:6360` with `LLDAP_LDAP_USE_TLS=true` if LLDAP LDAPS is enabled, or `ldap://lldap:3890` with `LLDAP_LDAP_USE_TLS=false` on the trusted Docker internal network.
 
 ### 3.3 Configure Nginx (`invite.vatroc.net`)
@@ -171,6 +175,7 @@ Because SQLite runs in **WAL mode**, always use SQLite's online backup API (or `
 ### 6.1 Online Backup
 
 ```bash
+umask 077
 BACKUP_FILE="./onboarding-invites-$(date -u +%Y%m%dT%H%M%SZ).db"
 docker compose exec -T provisioner python -c "
 import sqlite3
@@ -209,7 +214,7 @@ To immediately disable a user's forwarding and SMTP access:
    - **Option A (Disable while keeping audit history)**:
      1. Clear the `mailForward` attribute (stops Postfix `ldap-forward.cf` forwarding immediately).
      2. Reset the user's password to a random discarded value (revokes Dovecot SASL / SMTP submission and LDAP bind).
-     3. Optionally rename/clear `email` if you want incoming mail to bounce instead of matching `ldap/users.cf`.
+     3. **Strongly recommended**: clear or rename `email` as well so incoming mail bounces rather than falling through to local Dovecot mailbox delivery via `ldap/users.cf` once `mailForward` is removed.
    - **Option B (Permanent removal / test account cleanup)**:
      1. Click **Delete user** in LLDAP Web UI (removes user, `mailForward`, and credentials immediately).
 2. Verify Postfix no longer forwards for that address:

@@ -31,13 +31,13 @@ RUN pip install --no-cache-dir --no-deps /app
 
 USER 10001:10001
 
-# Runtime image (single image for both web and provisioner services)
-FROM base AS runtime
-USER 10001:10001
-
 # Test image (adds pytest for disposable container test runs)
 FROM base AS test
 USER root
 RUN pip install --no-cache-dir "pytest>=8.3.0,<9.0.0"
 COPY tests /app/tests
+USER 10001:10001
+
+# Runtime image (final default stage: single image for both web and provisioner services)
+FROM base AS runtime
 USER 10001:10001

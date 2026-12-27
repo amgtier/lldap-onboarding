@@ -59,7 +59,7 @@ def load_reserved_from_alias_file(alias_file: str | Path, mail_domain: str) -> s
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
-        first_col = line.split()[0].lower()
+        first_col = line.split()[0].rstrip(":").lower()
         if first_col.endswith(domain_suffix):
             local = first_col[: -len(domain_suffix)]
             if local:

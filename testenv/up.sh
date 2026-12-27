@@ -19,8 +19,14 @@ TEST_BIND_USER_PW=$(gen_alnum)
 TEST_ONBOARDING_BOT_PW=$(gen_alnum)
 TEST_M0_USER_PW=$(gen_alnum)
 TEST_WEB_CSRF_SECRET=$(gen_alnum)$(gen_alnum)
+TEST_INTERNAL_AUTH_TOKEN=$(gen_alnum)$(gen_alnum)
 EOF
   chmod 600 "${ENV_FILE}"
+fi
+
+# Ensure TEST_INTERNAL_AUTH_TOKEN exists for existing .env.test files
+if ! grep -q '^TEST_INTERNAL_AUTH_TOKEN=' "${ENV_FILE}"; then
+  python3 -c "import secrets; print('TEST_INTERNAL_AUTH_TOKEN=' + secrets.token_hex(32))" >> "${ENV_FILE}"
 fi
 
 # shellcheck disable=SC1090

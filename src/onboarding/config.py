@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 
 
 def _parse_bool(raw: str | None, default: bool) -> bool:
@@ -42,6 +43,7 @@ class ProvisionerConfig:
     mailserver_aliases_file: str | None = None
     allow_forward_email_override: bool = True
     lldap_timeout_seconds: float = 10.0
+    internal_auth_token: str = field(default="", repr=False)
     host: str = "0.0.0.0"
     port: int = 8001
 
@@ -51,6 +53,10 @@ class ProvisionerConfig:
             raise ValueError("LLDAP_BOT_PASSWORD must be configured for provisioner")
         if self.lldap_timeout_seconds <= 0:
             raise ValueError("LLDAP_TIMEOUT_SECONDS must be positive")
+        if self.mailserver_aliases_file and not Path(self.mailserver_aliases_file).is_file():
+            raise ValueError(
+                f"MAILSERVER_ALIASES_FILE is configured but not readable: {self.mailserver_aliases_file!r}"
+            )
 
     @classmethod
     def from_env(cls) -> ProvisionerConfig:
@@ -78,6 +84,7 @@ class ProvisionerConfig:
                 os.environ.get("ALLOW_FORWARD_EMAIL_OVERRIDE"), True
             ),
             lldap_timeout_seconds=float(os.environ.get("LLDAP_TIMEOUT_SECONDS", "10")),
+            internal_auth_token=os.environ.get("PROVISIONER_INTERNAL_TOKEN", "").strip(),
             host=os.environ.get("PROVISIONER_HOST", "0.0.0.0").strip(),
             port=int(os.environ.get("PROVISIONER_PORT", "8001")),
         )
@@ -92,6 +99,7 @@ class WebConfig:
     allowed_origins: tuple[str, ...] = ("https://invite.vatroc.net",)
     provisioner_url: str = "http://provisioner:8001"
     provisioner_timeout_seconds: float = 10.0
+    provisioner_internal_token: str = field(default="", repr=False)
     web_csrf_secret: str = field(default="", repr=False)
     allow_forward_email_override: bool = True
     host: str = "0.0.0.0"
@@ -119,6 +127,7 @@ class WebConfig:
             allowed_origins=origins,
             provisioner_url=os.environ.get("PROVISIONER_URL", "http://provisioner:8001").strip().rstrip("/"),
             provisioner_timeout_seconds=float(os.environ.get("PROVISIONER_TIMEOUT_SECONDS", "10")),
+            provisioner_internal_token=os.environ.get("PROVISIONER_INTERNAL_TOKEN", "").strip(),
             web_csrf_secret=os.environ.get("WEB_CSRF_SECRET", ""),
             allow_forward_email_override=_parse_bool(
                 os.environ.get("ALLOW_FORWARD_EMAIL_OVERRIDE"), True

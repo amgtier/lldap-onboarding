@@ -503,3 +503,37 @@ def test_provisioner_http_422_redacts_password_and_token(tmp_path: Path) -> None
     assert resp.status_code == 422
     assert secret_pw not in resp.text
     assert secret_tok not in resp.text
+
+
+def test_provisioner_internal_auth_and_missing_aliases_file_fail_closed(tmp_path: Path) -> None:
+    # M4: Missing MAILSERVER_ALIASES_FILE fails closed at config initialization
+    with pytest.raises(ValueError, match="MAILSERVER_ALIASES_FILE"):
+        ProvisionerConfig(
+            db_path=str(tmp_path / "invites.db"),
+            lldap_bot_password="DummyBotPassword123",
+            mailserver_aliases_file=str(tmp_path / "nonexistent-virtual.cf"),
+        )
+
+    # M2: PROVISIONER_INTERNAL_TOKEN rejects unauthorized callers on /internal/*
+    cfg = ProvisionerConfig(
+        db_path=str(tmp_path / "invites.db"),
+        lldap_bot_password="DummyBotPassword123",
+        internal_auth_token="expected-internal-bearer-secret",
+    )
+    app = create_provisioner_app(cfg, InviteDB(cfg.db_path), LLDAPClient.from_config(cfg))
+    client = TestClient(app)
+
+    r_unauth = client.post("/internal/check", json={"token": "abc"})
+    assert r_unauth.status_code == 401
+    r_wrong = client.post(
+        "/internal/check",
+        headers={"Authorization": "Bearer wrong-token"},
+        json={"token": "abc"},
+    )
+    assert r_wrong.status_code == 401
+    r_ok = client.post(
+        "/internal/check",
+        headers={"Authorization": "Bearer expected-internal-bearer-secret"},
+        json={"token": "abc"},
+    )
+    assert r_ok.status_code == 400  # authorized caller, invalid invite token

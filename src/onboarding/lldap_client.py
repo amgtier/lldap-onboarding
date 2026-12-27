@@ -26,6 +26,7 @@ from ldap3.core.exceptions import (
     LDAPSocketOpenError,
     LDAPSocketReceiveError,
 )
+from ldap3.utils.dn import escape_rdn
 
 from onboarding.config import ProvisionerConfig
 
@@ -161,7 +162,10 @@ class LLDAPClient:
 
         if resp.status_code != 200:
             raise LLDAPError(f"LLDAP HTTP login failed with status {resp.status_code}")
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise LLDAPAmbiguousError("LLDAP HTTP login returned invalid JSON") from exc
         token = data.get("token")
         if not token:
             raise LLDAPError("LLDAP HTTP login returned no token")
@@ -186,7 +190,10 @@ class LLDAPClient:
         if resp.status_code != 200:
             raise LLDAPError(f"LLDAP GraphQL returned HTTP {resp.status_code}")
 
-        payload = resp.json()
+        try:
+            payload = resp.json()
+        except ValueError as exc:
+            raise LLDAPAmbiguousError("LLDAP GraphQL returned invalid JSON") from exc
         errors = payload.get("errors")
         if errors:
             messages = "; ".join(str(err.get("message", "unknown error")) for err in errors)
@@ -278,8 +285,8 @@ class LLDAPClient:
         """Set password using LDAP Password Modify Extended Operation (1.3.6.1.4.1.4203.1.11.1)."""
         self._verify_handle(handle)
 
-        bot_dn = f"uid={self._bot_username},{self._users_dn}"
-        user_dn = f"uid={handle.user_id},{self._users_dn}"
+        bot_dn = f"uid={escape_rdn(self._bot_username)},{self._users_dn}"
+        user_dn = f"uid={escape_rdn(handle.user_id)},{self._users_dn}"
 
         tls_obj = None
         use_ssl = self._ldap_url.lower().startswith("ldaps://") or self._use_tls

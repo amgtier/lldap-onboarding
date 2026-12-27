@@ -114,6 +114,7 @@ class TestM4Packaging(unittest.TestCase):
                             "LLDAP_MAIL_FORWARD_ATTR=mailForward",
                             "LLDAP_DEFAULT_GROUPS=",
                             "ALLOW_FORWARD_EMAIL_OVERRIDE=true",
+                            f"PROVISIONER_INTERNAL_TOKEN={env_test['TEST_INTERNAL_AUTH_TOKEN']}",
                             f"WEB_CSRF_SECRET={env_test['TEST_WEB_CSRF_SECRET']}",
                         ]
                     )
