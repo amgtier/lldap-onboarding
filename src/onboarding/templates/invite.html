@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+
+{% block title %}Create @{{ mail_domain }} Forwarding Account{% endblock %}
+
+{% block content %}
+<h1>Create Your @{{ mail_domain }} Account</h1>
+<p class="subtitle">
+  Mail sent to your new address is forwarded directly to your forwarding inbox (no copy is kept on the server).
+</p>
+
+{% if error_message %}
+<div class="alert alert-error" role="alert">{{ error_message }}</div>
+{% endif %}
+
+<form method="post" action="{{ form_action }}" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <label for="username">Username</label>
+  <input
+    id="username"
+    name="username"
+    type="text"
+    required
+    minlength="3"
+    maxlength="20"
+    pattern="[a-z0-9](?:[a-z0-9]|[._-](?=[a-z0-9])){2,19}"
+    value="{{ username }}"
+    placeholder="e.g. john.doe"
+    autocomplete="username"
+  >
+  <span class="hint">
+    3–20 lowercase letters, digits, or single <code>.</code> / <code>_</code> / <code>-</code>.
+    Your address will be <strong>&lt;username&gt;@{{ mail_domain }}</strong>.
+  </span>
+
+  <label for="forward_email">Forwarding Email Address</label>
+  <input
+    id="forward_email"
+    name="forward_email"
+    type="email"
+    required
+    maxlength="254"
+    value="{{ forward_email }}"
+    {% if not allow_forward_email_override %}readonly{% endif %}
+    autocomplete="email"
+  >
+  <span class="hint">
+    Single external email address (cannot be <code>@{{ mail_domain }}</code>).
+  </span>
+
+  <label for="password">Password</label>
+  <input
+    id="password"
+    name="password"
+    type="password"
+    required
+    minlength="12"
+    maxlength="128"
+    autocomplete="new-password"
+  >
+  <span class="hint">At least 12 characters and different from your username.</span>
+
+  <label for="password_confirm">Confirm Password</label>
+  <input
+    id="password_confirm"
+    name="password_confirm"
+    type="password"
+    required
+    minlength="12"
+    maxlength="128"
+    autocomplete="new-password"
+  >
+
+  <button type="submit">Create Account</button>
+</form>
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Account Created{% endblock %}
+
+{% block content %}
+<h1>Account Created</h1>
+<div class="alert alert-success" role="status">
+  Your forwarding email account is ready.
+</div>
+
+<dl class="summary">
+  <dt>New Email Address</dt>
+  <dd>{{ email }}</dd>
+  <dt>Forwards To</dt>
+  <dd>{{ forward_email }}</dd>
+</dl>
+
+<p class="subtitle">
+  This invitation link has been consumed and can no longer be reused.
+</p>
+{% endblock %}

@@ -27,3 +27,6 @@ onboarding-cli = "onboarding.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+onboarding = ["templates/*.html", "static/*.css"]

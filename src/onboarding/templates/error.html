@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}{{ heading or "Invitation Unavailable" }}{% endblock %}
+
+{% block content %}
+<h1>{{ heading or "Invitation Unavailable" }}</h1>
+<div class="alert alert-error" role="alert">
+  {{ error_message }}
+</div>
+<p class="subtitle">
+  If you believe this is an error, please request a new invitation link from an administrator.
+</p>
+{% endblock %}
