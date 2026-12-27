@@ -3,6 +3,7 @@
 *.env.local
 testenv/.env.test
 testenv/dms-config/ldap-forward.cf
+testenv/dms-config/ssl/
 testenv/.runtime/
 
 # Python

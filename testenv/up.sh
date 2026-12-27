@@ -34,6 +34,18 @@ sed "s|__TEST_BIND_USER_PW__|${TEST_BIND_USER_PW}|g" \
   > "${SCRIPT_DIR}/dms-config/ldap-forward.cf"
 chmod 600 "${SCRIPT_DIR}/dms-config/ldap-forward.cf"
 
+# Generate ephemeral test-only TLS certificate for STARTTLS on submission port 587
+SSL_DIR="${SCRIPT_DIR}/dms-config/ssl"
+if [[ ! -f "${SSL_DIR}/cert.pem" || ! -f "${SSL_DIR}/key.pem" ]]; then
+  mkdir -p "${SSL_DIR}"
+  openssl req -x509 -newkey rsa:2048 -nodes \
+    -keyout "${SSL_DIR}/key.pem" \
+    -out "${SSL_DIR}/cert.pem" \
+    -days 7 \
+    -subj "/CN=mail.vatroc.net" >/dev/null 2>&1
+  chmod 600 "${SSL_DIR}/key.pem"
+fi
+
 echo "[testenv] Starting lldap and mailpit..."
 docker compose -p "${PROJECT_NAME}" --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d lldap mailpit
 
