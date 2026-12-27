@@ -1,0 +1,93 @@
+# Production Docker Compose for LLDAP Onboarding Sidecar
+# Single image, two isolated services:
+# - `provisioner`: attached to `onboarding_internal` + existing `lldap` network; NOT exposed to host; mounts `/data`
+# - `web`: attached ONLY to `onboarding_internal`; binds ONLY `127.0.0.1:8000`; holds ZERO LLDAP credentials
+#
+# Always pin an explicit version tag in `.env` (ONBOARDING_IMAGE=ghcr.io/...:vX.Y.Z), never `:latest`.
+
+services:
+  provisioner:
+    image: ${ONBOARDING_IMAGE:?ONBOARDING_IMAGE must be pinned to a version tag in .env}
+    command: ["python", "-m", "onboarding.provisioner_app"]
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+      - MAIL_DOMAIN=${MAIL_DOMAIN:-vatroc.net}
+      - INVITE_BASE_URL=${INVITE_BASE_URL:-https://invite.vatroc.net/mail}
+      - PROVISIONER_DB_PATH=/data/invites.db
+      - PROVISIONER_HOST=0.0.0.0
+      - PROVISIONER_PORT=8001
+      - LLDAP_HTTP_URL=${LLDAP_HTTP_URL:-http://lldap:17170}
+      - LLDAP_LDAP_URL=${LLDAP_LDAP_URL:-ldap://lldap:3890}
+      - LLDAP_BASE_DN=${LLDAP_BASE_DN:-dc=vatroc,dc=net}
+      - LLDAP_USERS_DN=${LLDAP_USERS_DN:-ou=people,dc=vatroc,dc=net}
+      - LLDAP_LDAP_USE_TLS=${LLDAP_LDAP_USE_TLS:-false}
+      - LLDAP_BOT_USERNAME=${LLDAP_BOT_USERNAME:-onboarding_bot}
+      - LLDAP_BOT_PASSWORD=${LLDAP_BOT_PASSWORD:?LLDAP_BOT_PASSWORD is required}
+      - LLDAP_MAIL_FORWARD_ATTR=${LLDAP_MAIL_FORWARD_ATTR:-mailForward}
+      - LLDAP_DEFAULT_GROUPS=${LLDAP_DEFAULT_GROUPS:-}
+      - EXTRA_RESERVED_USERNAMES=${EXTRA_RESERVED_USERNAMES:-}
+      - MAILSERVER_ALIASES_FILE=${MAILSERVER_ALIASES_FILE:-}
+      - ALLOW_FORWARD_EMAIL_OVERRIDE=${ALLOW_FORWARD_EMAIL_OVERRIDE:-true}
+      - LLDAP_TIMEOUT_SECONDS=${LLDAP_TIMEOUT_SECONDS:-10}
+    volumes:
+      - ./onboarding/data:/data
+    networks:
+      - onboarding_internal
+      - lldap_network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  web:
+    image: ${ONBOARDING_IMAGE:?ONBOARDING_IMAGE must be pinned to a version tag in .env}
+    command: ["python", "-m", "onboarding.web_app"]
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+      - MAIL_DOMAIN=${MAIL_DOMAIN:-vatroc.net}
+      - BASE_PATH=${BASE_PATH:-/mail}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://invite.vatroc.net}
+      - PROVISIONER_URL=http://provisioner:8001
+      - PROVISIONER_TIMEOUT_SECONDS=${PROVISIONER_TIMEOUT_SECONDS:-10}
+      - WEB_CSRF_SECRET=${WEB_CSRF_SECRET:?WEB_CSRF_SECRET is required}
+      - ALLOW_FORWARD_EMAIL_OVERRIDE=${ALLOW_FORWARD_EMAIL_OVERRIDE:-true}
+      - WEB_HOST=0.0.0.0
+      - WEB_PORT=8000
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      provisioner:
+        condition: service_healthy
+    networks:
+      - onboarding_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+networks:
+  onboarding_internal:
+    driver: bridge
+  lldap_network:
+    external: true
+    name: ${LLDAP_DOCKER_NETWORK:-mailstack_default}

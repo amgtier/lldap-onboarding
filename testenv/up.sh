@@ -78,4 +78,24 @@ for i in $(seq 1 90); do
   sleep 2
 done
 
+if [[ "${1:-}" == "--with-sidecar" ]]; then
+  echo "[testenv] Building onboarding runtime image and starting provisioner + web..."
+  docker build --target runtime -t lldap-onboarding:runtime "${SCRIPT_DIR}/.."
+  docker compose -p "${PROJECT_NAME}" --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" --profile sidecar up -d provisioner web
+
+  echo "[testenv] Waiting for web health endpoint (127.0.0.1:18000/healthz)..."
+  for i in $(seq 1 30); do
+    if curl -fsS http://127.0.0.1:18000/healthz >/dev/null 2>&1; then
+      echo "[testenv] sidecar (provisioner + web) is ready."
+      break
+    fi
+    if [[ "$i" -eq 30 ]]; then
+      echo "[testenv] ERROR: web did not become ready in time." >&2
+      docker compose -p "${PROJECT_NAME}" --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" --profile sidecar logs --tail=50 provisioner web >&2
+      exit 1
+    fi
+    sleep 1
+  done
+fi
+
 echo "[testenv] Environment is up."
