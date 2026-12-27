@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
-import tempfile
+import time
 import unittest
 import urllib.request
 from pathlib import Path
@@ -77,13 +78,13 @@ class TestM4Packaging(unittest.TestCase):
             self.assertEqual(build.returncode, 0, build.stderr)
 
         project = "onboarding-clean-deploy"
-        with tempfile.TemporaryDirectory(prefix="onboarding-deploy-") as tmpdir:
-            tmp = Path(tmpdir)
-            data_dir = tmp / "onboarding" / "data"
-            data_dir.mkdir(parents=True, exist_ok=True)
-            # Match DEPLOY.md permission setup for UID 10001 (writable by 10001 inside container)
-            os.chmod(data_dir, 0o777)
+        tmp = ROOT_DIR / "testenv" / ".runtime" / f"clean-deploy-{int(time.time())}"
+        data_dir = tmp / "onboarding" / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        # Match DEPLOY.md permission setup for UID 10001 (writable by 10001 inside container)
+        os.chmod(data_dir, 0o777)
 
+        try:
             # Copy production docker-compose.yml into clean dir and bind test port 18088 (avoiding prod 8000)
             compose_content = COMPOSE_PROD.read_text(encoding="utf-8").replace(
                 "127.0.0.1:8000:8000", "127.0.0.1:18088:8000"
@@ -139,13 +140,26 @@ class TestM4Packaging(unittest.TestCase):
                     check=False,
                 )
 
+            def wait_healthz(url: str, timeout_s: int = 25) -> None:
+                deadline = time.time() + timeout_s
+                last_err: Exception | None = None
+                while time.time() < deadline:
+                    try:
+                        with urllib.request.urlopen(url, timeout=3) as resp:
+                            if resp.status == 200:
+                                return
+                    except Exception as exc:
+                        last_err = exc
+                    time.sleep(1)
+                logs = dcomp("logs", "--tail=40")
+                self.fail(f"Health endpoint {url} did not return 200: {last_err}\n{logs.stdout}\n{logs.stderr}")
+
             try:
                 # 1. Deploy pinned v0.1.0
                 write_env("lldap-onboarding:v0.1.0")
                 up1 = dcomp("up", "-d")
                 self.assertEqual(up1.returncode, 0, up1.stderr)
-                with urllib.request.urlopen("http://127.0.0.1:18088/healthz", timeout=15) as r:
-                    self.assertEqual(r.status, 200)
+                wait_healthz("http://127.0.0.1:18088/healthz")
 
                 # Create an invite and verify SQLite backup via online backup API
                 cli = dcomp("exec", "-T", "provisioner", "onboarding-cli", "create-invite", "deploy@example.test")
@@ -173,19 +187,21 @@ class TestM4Packaging(unittest.TestCase):
                 write_env("lldap-onboarding:v0.1.1")
                 up2 = dcomp("up", "-d")
                 self.assertEqual(up2.returncode, 0, up2.stderr)
+                wait_healthz("http://127.0.0.1:18088/healthz")
 
                 # 3. Rollback to pinned v0.1.0 and confirm data persisted & service healthy
                 write_env("lldap-onboarding:v0.1.0")
                 up3 = dcomp("up", "-d")
                 self.assertEqual(up3.returncode, 0, up3.stderr)
-                with urllib.request.urlopen("http://127.0.0.1:18088/healthz", timeout=15) as r:
-                    self.assertEqual(r.status, 200)
+                wait_healthz("http://127.0.0.1:18088/healthz")
 
                 listed = dcomp("exec", "-T", "provisioner", "onboarding-cli", "list-invites")
                 self.assertEqual(listed.returncode, 0, listed.stderr)
                 self.assertIn(inv_id, listed.stdout)
             finally:
                 dcomp("down", "-v", "--remove-orphans")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

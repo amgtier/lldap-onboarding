@@ -1,0 +1,247 @@
+# Deployment & Operations Guide (`DEPLOY.md`)
+
+This guide covers production deployment, daily operations, `/data` backup/restore, rollback, and disabling accounts for the **LLDAP Onboarding Sidecar** (`web` + `provisioner`).
+
+> **Target production environment**
+> - Architecture: `x86_64` (`linux/amd64`)
+> - LLDAP: `0.6.4` (`lldap/lldap:stable`)
+> - Mailserver: `docker-mailserver` `v18.1.1` (Dovecot `v2.4.1-4`, existing `ldap-forward.cf` untouched)
+> - Public invite URL: `https://invite.vatroc.net/mail` (dedicated subdomain, separate from LLDAP admin UI)
+
+---
+
+## 1. Pre-Deployment Backup (Mandatory)
+
+Before making any changes on the production host, back up existing state:
+
+```bash
+BACKUP_DIR="/root/backups/onboarding-predeploy-$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "${BACKUP_DIR}"
+chmod 700 "${BACKUP_DIR}"
+
+# 1. Back up LLDAP data volume / directory (adjust path to your mailstack)
+cp -a ~/mailstack/lldap_data "${BACKUP_DIR}/lldap_data" 2>/dev/null || true
+
+# 2. Back up existing docker-compose and Nginx configs
+cp -a ~/mailstack/docker-compose.yml "${BACKUP_DIR}/mailstack-docker-compose.yml"
+cp -a /etc/nginx "${BACKUP_DIR}/nginx"
+```
+
+---
+
+## 2. LLDAP Schema & `onboarding_bot` Setup
+
+### 2.1 Verify `mailForward` Custom Attribute
+
+Confirm `mailForward` exists in LLDAP as a **single-valued String** user attribute:
+1. Open the LLDAP Web UI -> **Attributes** -> **User Attributes**.
+2. Verify `mailForward` (`mailforward`) exists with:
+   - **Type**: `String`
+   - **Multiple values (`isList`)**: **No** (single string)
+   - **Visible**: Yes
+   - **Editable by user**: No
+3. If creating it in a fresh LLDAP instance, add `mailForward` with the exact settings above (or via GraphQL `addUserAttribute(name: "mailForward", attributeType: STRING, isList: false, isVisible: true, isEditable: false)`).
+
+### 2.2 Create the Dedicated `onboarding_bot` Account
+
+LLDAP does not have a "create-user-only" role, so the sidecar isolates credentials inside the non-public `provisioner` container using a dedicated `lldap_admin` account.
+
+1. Generate an **alphanumeric-only** random password (avoid `;`, `$`, `#`, quotes, and whitespace so Docker Compose / LDAP configs never truncate or expand it):
+   ```bash
+   python3 -c "import secrets, string; a=string.ascii_letters+string.digits; print(''.join(secrets.choice(a) for _ in range(32)))"
+   ```
+2. In LLDAP Web UI -> **Users** -> **Create a user**:
+   - **Username (`uid`)**: `onboarding_bot`
+   - **Email**: `onboarding_bot@vatroc.net`
+   - **Password**: paste the generated 32-char alphanumeric password.
+3. Add `onboarding_bot` to the **`lldap_admin`** group.
+4. Keep `onboarding_bot` strictly for the `provisioner` service (never reuse `admin` or `bind_user`).
+
+---
+
+## 3. Host Setup & Configuration
+
+### 3.1 Prepare `/data` Directory for UID `10001`
+
+Both containers run as UID/GID `10001` with a **read-only root filesystem** and `tmpfs: [/tmp]`. Only `provisioner` mounts `/data`:
+
+```bash
+mkdir -p ./onboarding/data
+chown 10001:10001 ./onboarding/data
+chmod 700 ./onboarding/data
+```
+
+### 3.2 Configure `.env`
+
+Copy `.env.example` to `.env` (never commit `.env` to git):
+
+```bash
+cp .env.example .env
+chmod 600 .env
+```
+
+Inspect which Docker network `lldap` is attached to:
+
+```bash
+docker inspect lldap --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{println}}{{end}}'
+```
+
+Edit `.env` and set:
+- `ONBOARDING_IMAGE=ghcr.io/<org>/<repo>:v0.1.0` — **always pin an explicit version tag, never `:latest`**.
+- `LLDAP_DOCKER_NETWORK=<network-from-above>` (e.g. `mailstack_default`).
+- `LLDAP_BOT_PASSWORD=<alphanumeric password from step 2.2>`.
+- `WEB_CSRF_SECRET` — generate 64 random hex chars:
+  ```bash
+  python3 -c "import secrets; print(secrets.token_hex(32))"
+  ```
+- `EXTRA_RESERVED_USERNAMES` — add any extra usernames to block (e.g. existing `@vatroc.net` aliases in `/etc/postfix/virtual`).
+- `LLDAP_LDAP_URL` — use `ldaps://lldap:6360` with `LLDAP_LDAP_USE_TLS=true` if LLDAP LDAPS is enabled, or `ldap://lldap:3890` with `LLDAP_LDAP_USE_TLS=false` on the trusted Docker internal network.
+
+### 3.3 Configure Nginx (`invite.vatroc.net`)
+
+1. Ensure DNS `A`/`AAAA` for `invite.vatroc.net` points to the server and TLS certificates exist (e.g. via Certbot).
+2. Install [`nginx/invite.vatroc.net.conf`](nginx/invite.vatroc.net.conf) (keeping `limit_req_zone` in `http {}` context):
+   - Uses dedicated subdomain `invite.vatroc.net` (separate from LLDAP Web UI).
+   - Disables access logging (`access_log off;`) on `/mail/invite/` so tokens are never logged.
+   - Keeps `error_log` at `warn` (never `debug`).
+   - Enforces HTTPS + `limit_req` rate limiting and proxies `/mail/` to `http://127.0.0.1:8000`.
+3. Validate and reload Nginx:
+   ```bash
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+
+---
+
+## 4. Deploy & Smoke Test
+
+### 4.1 Pull and Start
+
+```bash
+docker compose pull && docker compose up -d
+docker compose ps
+```
+
+Verify both `provisioner` and `web` report `healthy`, and `web` is listening only on `127.0.0.1:8000`:
+
+```bash
+curl -fsS http://127.0.0.1:8000/healthz
+```
+
+### 4.2 End-to-End Smoke Test
+
+1. Generate a test invite:
+   ```bash
+   docker compose exec provisioner onboarding-cli create-invite your-personal@example.com --ttl-hours 1
+   ```
+2. Open the printed `https://invite.vatroc.net/mail/invite/<token>` link in a browser, register a temporary test account (e.g. `smoketest01`), and submit.
+3. Verify:
+   - Re-opening the same invite URL shows "Invitation Unavailable".
+   - Sending an email to `smoketest01@vatroc.net` arrives at your forwarding address with no local copy created under `/var/mail/vatroc.net/smoketest01`.
+   - `docker compose logs web provisioner` contains neither the test password nor the invite token.
+4. Disable/delete the temporary `smoketest01` account (see Section 7).
+
+---
+
+## 5. Admin CLI Reference (Run Inside `provisioner`)
+
+```bash
+# Create one-time invite (default 48h TTL)
+docker compose exec provisioner onboarding-cli create-invite user@example.com --ttl-hours 48
+
+# List invites and statuses (never prints raw tokens)
+docker compose exec provisioner onboarding-cli list-invites
+
+# Revoke an unused invite
+docker compose exec provisioner onboarding-cli revoke-invite inv_xxxxxxxxxxxxxxxx
+
+# Recover a stuck `claimed` invite after verifying in LLDAP whether the account exists:
+# Case A: Account was NOT created in LLDAP -> reset invite back to `unused`
+docker compose exec provisioner onboarding-cli reset-invite inv_xxxxxxxxxxxxxxxx
+
+# Case B: Account WAS created in LLDAP -> finalize invite as `used`
+docker compose exec provisioner onboarding-cli mark-used inv_xxxxxxxxxxxxxxxx <username>
+```
+
+---
+
+## 6. Backing Up & Restoring `/data` (SQLite WAL)
+
+Because SQLite runs in **WAL mode**, always use SQLite's online backup API (or `sqlite3 .backup`) instead of plain `cp` while `provisioner` is running.
+
+### 6.1 Online Backup
+
+```bash
+BACKUP_FILE="./onboarding-invites-$(date -u +%Y%m%dT%H%M%SZ).db"
+docker compose exec -T provisioner python -c "
+import sqlite3
+src = sqlite3.connect('/data/invites.db')
+dst = sqlite3.connect('/tmp/invites.backup.db')
+src.backup(dst)
+dst.close()
+src.close()
+"
+docker compose cp provisioner:/tmp/invites.backup.db "${BACKUP_FILE}"
+docker compose exec -T provisioner rm -f /tmp/invites.backup.db
+chmod 600 "${BACKUP_FILE}"
+```
+
+*(Alternatively, stop `provisioner` first with `docker compose stop provisioner`, copy `./onboarding/data/invites.db*`, then `docker compose start provisioner`.)*
+
+### 6.2 Restore from Backup
+
+```bash
+docker compose stop web provisioner
+rm -f ./onboarding/data/invites.db ./onboarding/data/invites.db-wal ./onboarding/data/invites.db-shm
+cp /path/to/onboarding-invites-YYYYMMDDTHHMMSSZ.db ./onboarding/data/invites.db
+chown -R 10001:10001 ./onboarding/data
+chmod 700 ./onboarding/data
+chmod 600 ./onboarding/data/invites.db
+docker compose up -d
+```
+
+---
+
+## 7. Disabling or Removing an Account
+
+To immediately disable a user's forwarding and SMTP access:
+
+1. **In LLDAP Web UI -> Users -> select `<username>`**:
+   - **Option A (Disable while keeping audit history)**:
+     1. Clear the `mailForward` attribute (stops Postfix `ldap-forward.cf` forwarding immediately).
+     2. Reset the user's password to a random discarded value (revokes Dovecot SASL / SMTP submission and LDAP bind).
+     3. Optionally rename/clear `email` if you want incoming mail to bounce instead of matching `ldap/users.cf`.
+   - **Option B (Permanent removal / test account cleanup)**:
+     1. Click **Delete user** in LLDAP Web UI (removes user, `mailForward`, and credentials immediately).
+2. Verify Postfix no longer forwards for that address:
+   ```bash
+   docker exec mailserver postmap -q <username>@vatroc.net ldap:/tmp/docker-mailserver/ldap-forward.cf
+   ```
+   *(Should return empty output and non-zero exit code.)*
+3. If the username should never be re-registered via future invites, add it to `EXTRA_RESERVED_USERNAMES` in `.env` and run `docker compose up -d provisioner`.
+
+---
+
+## 8. Rollback
+
+### 8.1 Roll Back to a Previous Pinned Image Version
+
+1. Edit `.env` and set `ONBOARDING_IMAGE` back to the previous known-good version tag (e.g. `ghcr.io/<org>/<repo>:v0.1.0`).
+2. Pull and restart:
+   ```bash
+   docker compose pull && docker compose up -d
+   docker compose ps
+   curl -fsS http://127.0.0.1:8000/healthz
+   ```
+3. Verify existing invites remain intact with `docker compose exec provisioner onboarding-cli list-invites`.
+
+### 8.2 Full Removal / Emergency Shutoff
+
+1. Stop and remove both sidecar containers (leaving LLDAP and `mailserver` untouched):
+   ```bash
+   docker compose down
+   ```
+2. Remove or disable `/etc/nginx/conf.d/invite.vatroc.net.conf` (or restore from `${BACKUP_DIR}/nginx`) and reload Nginx:
+   ```bash
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+3. Existing LLDAP accounts and `docker-mailserver` forwarding continue operating normally with zero impact.
