@@ -285,6 +285,7 @@ class TestM2ContainerIsolation(unittest.TestCase):
         self.assertIn("limit_req zone=", conf)
         self.assertIn("location ^~ /mail/invite/", conf)
         self.assertIn("location = /create/new-email", conf)
+        self.assertIn("location ^~ /mail/static/", conf)
         self.assertIn("access_log off;", conf)
         self.assertIn("limit_req_log_level info;", conf)
         self.assertIn("error_log /dev/null crit;", conf)

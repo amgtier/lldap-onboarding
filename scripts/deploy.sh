@@ -10,7 +10,7 @@ set -euo pipefail
 # Defaults (can be overridden via environment variables or interactive prompts)
 # ---------------------------------------------------------------------------
 DEFAULT_REPO="${ONBOARDING_REPO:-amgtier/lldap-onboarding}"
-DEFAULT_VERSION="${ONBOARDING_VERSION:-v0.2.0}"
+DEFAULT_VERSION="${ONBOARDING_VERSION:-v0.2.1}"
 DEFAULT_DEPLOY_DIR="${ONBOARDING_DEPLOY_DIR:-${HOME}/onboarding}"
 DEFAULT_MAILSTACK_DIR="${MAILSTACK_DIR:-${HOME}/mailstack}"
 DEFAULT_MAIL_DOMAIN="${MAIL_DOMAIN:-vatroc.net}"
@@ -388,7 +388,7 @@ step_7_nginx() {
   sed \
     -e "s|invite\.vatroc\.net|${INVITE_HOST}|g" \
     -e "s|/mail/invite/|${BASE_PATH}/invite/|g" \
-    -e "s|/mail/static/style\.css|${BASE_PATH}/static/style.css|g" \
+    -e "s|/mail/static/|${BASE_PATH}/static/|g" \
     "${src_conf}" > "${rendered_conf}"
 
   if [[ -d /etc/nginx/sites-available && -d /etc/nginx/sites-enabled ]]; then

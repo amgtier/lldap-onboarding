@@ -48,10 +48,12 @@ logger = logging.getLogger("onboarding.web")
 _PACKAGE_DIR = Path(__file__).resolve().parent
 _TEMPLATES_DIR = _PACKAGE_DIR / "templates"
 _STATIC_CSS_PATH = _PACKAGE_DIR / "static" / "style.css"
+_STATIC_JS_PATH = _PACKAGE_DIR / "static" / "app.js"
 
 _STRICT_CSP = (
     "default-src 'none'; "
     "style-src 'self'; "
+    "script-src 'self'; "
     "form-action 'self'; "
     "frame-ancestors 'none'; "
     "base-uri 'none'"
@@ -285,6 +287,7 @@ def create_web_app(
         autoescape=select_autoescape(["html", "xml"]),
     )
     static_css = _STATIC_CSS_PATH.read_text(encoding="utf-8")
+    static_js = _STATIC_JS_PATH.read_text(encoding="utf-8")
 
     app = FastAPI(title="Onboarding Web", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -342,6 +345,10 @@ def create_web_app(
     @app.get(f"{base}/static/style.css")
     def stylesheet() -> PlainTextResponse:
         return PlainTextResponse(content=static_css, media_type="text/css; charset=utf-8")
+
+    @app.get(f"{base}/static/app.js")
+    def script_asset() -> PlainTextResponse:
+        return PlainTextResponse(content=static_js, media_type="application/javascript; charset=utf-8")
 
     @app.get(f"{base}/invite/{{token}}", response_class=HTMLResponse)
     def show_invite_form(token: str) -> HTMLResponse:

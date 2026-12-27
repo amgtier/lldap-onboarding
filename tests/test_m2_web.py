@@ -105,12 +105,21 @@ def test_security_headers_and_invite_form_rendering() -> None:
     assert "no-store" in resp.headers["cache-control"]
     csp = resp.headers["content-security-policy"]
     assert "default-src 'none'" in csp
+    assert "script-src 'self'" in csp
     assert "unsafe-inline" not in csp
     assert "unsafe-eval" not in csp
     assert "frame-ancestors 'none'" in csp
     assert "pilot@example.org" in resp.text
     assert "2099-01-01 00:00 UTC" in resp.text
+    assert 'id="password-match-error"' in resp.text
+    assert 'src="/mail/static/app.js"' in resp.text
     assert 'name="csrf_token"' in resp.text
+
+    js_resp = client.get("/mail/static/app.js")
+    assert js_resp.status_code == 200
+    assert "javascript" in js_resp.headers["content-type"]
+    assert "Passwords do not match." in js_resp.text
+    assert "navigator.clipboard" in js_resp.text
 
 
 def test_autoescape_prevents_xss_in_error_and_form() -> None:
@@ -356,6 +365,7 @@ def test_create_new_email_page_csrf_and_1week_invite_flow() -> None:
     )
     assert ok_resp.status_code == 200
     assert "https://invite.vatroc.net/mail/invite/tok_created_1week_abc" in ok_resp.text
+    assert 'id="copy-invite-btn"' in ok_resp.text
     assert secret_admin_pw not in ok_resp.text
     assert len(stub.create_invite_calls) == 1
     assert stub.create_invite_calls[0]["ttl_hours"] == 168

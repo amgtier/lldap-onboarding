@@ -9,13 +9,17 @@
 </div>
 
 <label for="invite_url">One-Time Invite URL</label>
-<input
-  id="invite_url"
-  class="invite-url-box"
-  type="text"
-  readonly
-  value="{{ invite_url }}"
->
+<div class="copy-row">
+  <input
+    id="invite_url"
+    class="invite-url-box"
+    type="text"
+    readonly
+    value="{{ invite_url }}"
+  >
+  <button type="button" id="copy-invite-btn" class="copy-btn">Copy</button>
+</div>
+<span id="copy-status" class="hint" role="status" aria-live="polite"></span>
 
 <dl class="summary">
   <dt>Invite ID</dt>
