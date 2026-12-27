@@ -132,3 +132,19 @@ button[type="submit"]:hover {
 .summary dd:last-child {
   margin-bottom: 0;
 }
+
+.invite-url-box {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  background: #f8fafc;
+}
+
+.action-link {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.action-link:hover {
+  text-decoration: underline;
+}

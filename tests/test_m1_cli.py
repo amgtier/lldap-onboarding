@@ -111,3 +111,32 @@ def test_cli_claimed_recovery_reset_and_mark_used(
     rc = run_cli(["mark-used", inv2.id, "pilot02"], env=env)
     assert rc != 0
     capsys.readouterr()
+
+
+def test_cli_create_invite_without_email_is_optional(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db_path = tmp_path / "invites.db"
+    env = {
+        "PROVISIONER_DB_PATH": str(db_path),
+        "INVITE_BASE_URL": "https://invite.vatroc.net/mail",
+        "MAIL_DOMAIN": "vatroc.net",
+    }
+
+    rc = run_cli(["create-invite", "--ttl-hours", "168"], env=env)
+    assert rc == 0
+    out = capsys.readouterr().out
+    url_match = re.search(r"https://invite\.vatroc\.net/mail/invite/([A-Za-z0-9_-]+)", out)
+    assert url_match is not None
+    raw_token = url_match.group(1)
+
+    db = InviteDB(db_path)
+    check = db.check_token(raw_token)
+    assert check.valid is True
+    assert check.invited_email == ""
+
+    rc = run_cli(["list-invites"], env=env)
+    assert rc == 0
+    list_out = capsys.readouterr().out
+    assert "unused" in list_out
+    assert raw_token not in list_out

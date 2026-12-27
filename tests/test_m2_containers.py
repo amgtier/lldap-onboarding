@@ -284,12 +284,90 @@ class TestM2ContainerIsolation(unittest.TestCase):
         self.assertIn("limit_req_zone", conf)
         self.assertIn("limit_req zone=", conf)
         self.assertIn("location ^~ /mail/invite/", conf)
+        self.assertIn("location = /create/new-email", conf)
         self.assertIn("access_log off;", conf)
         self.assertIn("limit_req_log_level info;", conf)
         self.assertIn("error_log /dev/null crit;", conf)
         self.assertIn("proxy_pass http://127.0.0.1:8000;", conf)
         # Ensure error_log does NOT use debug level
         self.assertNotRegex(conf, r"error_log\s+\S+\s+debug\b")
+
+    def test_live_create_new_email_page_enforces_lldap_admin_and_redacts_logs(self) -> None:
+        import http.cookiejar
+
+        env_test = _load_env_test()
+        cj = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+
+        # 1. GET /create/new-email
+        with opener.open(f"{WEB_BASE}/create/new-email", timeout=10) as resp:
+            self.assertEqual(resp.status, 200)
+            html = resp.read().decode("utf-8")
+        csrf = re.search(r'name="csrf_token"\s+value="([^"]+)"', html).group(1)
+
+        # 2. Non-admin user (m0forward) MUST be rejected with 403
+        non_admin_req = urllib.request.Request(
+            f"{WEB_BASE}/create/new-email",
+            data=urllib.parse.urlencode(
+                {
+                    "csrf_token": csrf,
+                    "admin_username": "m0forward",
+                    "admin_password": env_test["TEST_M0_USER_PW"],
+                    "invited_email": "",
+                }
+            ).encode("utf-8"),
+            method="POST",
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Origin": "null",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            opener.open(non_admin_req, timeout=15)
+        self.assertEqual(ctx.exception.code, 403)
+        err_html = ctx.exception.read().decode("utf-8")
+        self.assertNotIn(env_test["TEST_M0_USER_PW"], err_html)
+        csrf2 = re.search(r'name="csrf_token"\s+value="([^"]+)"', err_html).group(1)
+
+        # 3. Valid lldap_admin user succeeds with empty optional email and 7-day invite link
+        admin_req = urllib.request.Request(
+            f"{WEB_BASE}/create/new-email",
+            data=urllib.parse.urlencode(
+                {
+                    "csrf_token": csrf2,
+                    "admin_username": "admin",
+                    "admin_password": env_test["TEST_LLDAP_ADMIN_PW"],
+                    "invited_email": "",
+                }
+            ).encode("utf-8"),
+            method="POST",
+            headers={
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Origin": "null",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        )
+        with opener.open(admin_req, timeout=15) as ok_resp:
+            self.assertEqual(ok_resp.status, 200)
+            res_html = ok_resp.read().decode("utf-8")
+
+        self.assertNotIn(env_test["TEST_LLDAP_ADMIN_PW"], res_html)
+        tok_match = re.search(r"/mail/invite/([A-Za-z0-9_-]+)", res_html)
+        self.assertIsNotNone(tok_match, f"Created invite URL missing from response: {res_html}")
+        created_token = tok_match.group(1)
+
+        # 4. Generated invite URL loads cleanly on /mail/invite/{token}
+        with urllib.request.urlopen(f"{WEB_BASE}/mail/invite/{created_token}", timeout=10) as inv_resp:
+            self.assertEqual(inv_resp.status, 200)
+
+        # 5. Neither admin password nor generated invite token appears in container logs
+        for svc in ("web", "provisioner"):
+            logs = _compose("logs", svc)
+            combined = logs.stdout + logs.stderr
+            self.assertNotIn(env_test["TEST_LLDAP_ADMIN_PW"], combined)
+            self.assertNotIn(env_test["TEST_M0_USER_PW"], combined)
+            self.assertNotIn(created_token, combined)
 
 
 if __name__ == "__main__":

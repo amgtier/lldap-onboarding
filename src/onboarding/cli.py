@@ -27,7 +27,12 @@ def _build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_create = sub.add_parser("create-invite", help="Create a one-time onboarding invite link.")
-    p_create.add_argument("email", help="Invited user's external email address.")
+    p_create.add_argument(
+        "email",
+        nargs="?",
+        default="",
+        help="Optional invited user's external email address (pre-fills forwarding email).",
+    )
     p_create.add_argument(
         "--ttl-hours",
         type=int,
@@ -77,18 +82,21 @@ def run_cli(
     db = InviteDB(db_path)
 
     if args.command == "create-invite":
-        try:
-            clean_email = validate_forward_email(args.email, mail_domain=mail_domain)
-        except ValidationError as exc:
-            print(f"Error: {exc.message}", file=sys.stderr)
-            return 2
+        raw_email = (args.email or "").strip()
+        clean_email = ""
+        if raw_email:
+            try:
+                clean_email = validate_forward_email(raw_email, mail_domain=mail_domain)
+            except ValidationError as exc:
+                print(f"Error: {exc.message}", file=sys.stderr)
+                return 2
         if args.ttl_hours <= 0:
             print("Error: --ttl-hours must be a positive integer.", file=sys.stderr)
             return 2
         record, raw_token = db.create_invite(clean_email, ttl_hours=args.ttl_hours)
         url = f"{invite_base_url}/invite/{raw_token}"
         print(f"Invite ID:  {record.id}")
-        print(f"Email:      {record.invited_email}")
+        print(f"Email:      {record.invited_email or '(not pre-filled)'}")
         print(f"Expires:    {record.expires_at}")
         print(f"Invite URL: {url}")
         return 0
@@ -103,7 +111,7 @@ def run_cli(
         print("-" * len(header))
         for inv in invites:
             print(
-                f"{inv.id:<22} {inv.status.value:<9} {inv.invited_email:<30} "
+                f"{inv.id:<22} {inv.status.value:<9} {(inv.invited_email or '-'):<30} "
                 f"{(inv.created_username or '-'):<16} {inv.expires_at:<28} {inv.last_error or '-'}"
             )
         return 0

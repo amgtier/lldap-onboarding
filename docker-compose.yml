@@ -80,18 +80,4 @@ services:
       - "127.0.0.1:8000:8000"
     depends_on:
       provisioner:
-        condition: service_healthy
-    networks:
-      - onboarding_internal
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-
-networks:
-  onboarding_internal:
-    driver: bridge
-  lldap_network:
-    external: true
-    name: ${LLDAP_DOCKER_NETWORK:-mailstack_default}
+        condition: service_he

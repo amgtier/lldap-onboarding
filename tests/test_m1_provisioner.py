@@ -537,3 +537,44 @@ def test_provisioner_internal_auth_and_missing_aliases_file_fail_closed(tmp_path
         json={"token": "abc"},
     )
     assert r_ok.status_code == 400  # authorized caller, invalid invite token
+
+    r_create_unauth = client.post(
+        "/internal/create-invite",
+        json={"admin_username": "admin", "admin_password": "pw"},
+    )
+    assert r_create_unauth.status_code == 401
+
+
+@pytest.mark.skipif(not _real_lldap_available(), reason="Real LLDAP env vars not set")
+def test_real_lldap_admin_create_invite_enforces_lldap_admin_group(tmp_path: Path) -> None:
+    cfg = _make_real_config(tmp_path / "invites.db")
+    db = InviteDB(cfg.db_path)
+    lldap = LLDAPClient.from_config(cfg)
+    svc = ProvisionerService(cfg, db, lldap)
+
+    admin_pw = os.environ["TEST_LLDAP_ADMIN_PW"]
+    m0_pw = os.environ["TEST_M0_USER_PW"]
+
+    # 1. Wrong password rejected (403)
+    bad_pw = svc.create_invite_as_admin("admin", "WrongAdminPass123!", invited_email="", ttl_hours=168)
+    assert bad_pw.ok is False
+    assert bad_pw.status_code == 403
+
+    # 2. Valid non-admin user (m0forward) rejected (403)
+    non_admin = svc.create_invite_as_admin("m0forward", m0_pw, invited_email="", ttl_hours=168)
+    assert non_admin.ok is False
+    assert non_admin.status_code == 403
+
+    # 3. Valid lldap_admin user succeeds with empty email & 168h TTL
+    ok_empty = svc.create_invite_as_admin("admin", admin_pw, invited_email="", ttl_hours=168)
+    assert ok_empty.ok is True
+    assert ok_empty.status_code == 200
+    assert ok_empty.invite_url and "/mail/invite/" in ok_empty.invite_url
+    assert ok_empty.invited_email == ""
+    raw_token = ok_empty.invite_url.rsplit("/", 1)[-1]
+    assert db.check_token(raw_token).valid is True
+
+    # 4. Rejects @vatroc.net as optional email even for admin
+    bad_email = svc.create_invite_as_admin("admin", admin_pw, invited_email="loop@vatroc.net", ttl_hours=168)
+    assert bad_email.ok is False
+    assert bad_email.status_code == 400

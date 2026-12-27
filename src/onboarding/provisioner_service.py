@@ -47,6 +47,18 @@ class RedeemResponse:
     forward_email: str | None = None
 
 
+@dataclass(frozen=True)
+class CreateInviteResponse:
+    ok: bool
+    status_code: int
+    error_code: str | None = None
+    message: str | None = None
+    invite_id: str | None = None
+    invite_url: str | None = None
+    invited_email: str | None = None
+    expires_at: str | None = None
+
+
 class ProvisionerService:
     """Implements the two permitted provisioner operations: check and redeem."""
 
@@ -80,6 +92,76 @@ class ProvisionerService:
             status_code=200,
             invited_email=res.invited_email,
             expires_at=res.expires_at,
+        )
+
+    def create_invite_as_admin(
+        self,
+        admin_username: str,
+        admin_password: str,
+        *,
+        invited_email: str = "",
+        ttl_hours: int = 168,
+    ) -> CreateInviteResponse:
+        if ttl_hours <= 0 or ttl_hours > 168:
+            return CreateInviteResponse(
+                ok=False,
+                status_code=400,
+                error_code="invalid_ttl",
+                message="Invite expiry must be between 1 and 168 hours.",
+            )
+
+        clean_email = (invited_email or "").strip()
+        if clean_email:
+            try:
+                clean_email = validate_forward_email(
+                    clean_email,
+                    mail_domain=self._cfg.mail_domain,
+                )
+            except ValidationError as exc:
+                return CreateInviteResponse(
+                    ok=False,
+                    status_code=400,
+                    error_code="invalid_invited_email",
+                    message=exc.message,
+                )
+
+        try:
+            is_admin = self._lldap.verify_admin_credentials(admin_username, admin_password)
+        except (LLDAPTimeoutError, LLDAPAmbiguousError):
+            logger.error("Directory unavailable while verifying admin credentials")
+            return CreateInviteResponse(
+                ok=False,
+                status_code=503,
+                error_code="directory_unavailable",
+                message="Directory service is temporarily unavailable. Please try again.",
+            )
+        except Exception:
+            logger.error("Unexpected error while verifying admin credentials")
+            return CreateInviteResponse(
+                ok=False,
+                status_code=503,
+                error_code="directory_unavailable",
+                message="Directory service is temporarily unavailable. Please try again.",
+            )
+
+        if not is_admin:
+            return CreateInviteResponse(
+                ok=False,
+                status_code=403,
+                error_code="admin_auth_failed",
+                message="Invalid administrator credentials or insufficient permissions.",
+            )
+
+        record, raw_token = self._db.create_invite(clean_email, ttl_hours=ttl_hours)
+        url = f"{self._cfg.invite_base_url.rstrip('/')}/invite/{raw_token}"
+        logger.info("Admin created invite %s (ttl_hours=%d)", record.id, ttl_hours)
+        return CreateInviteResponse(
+            ok=True,
+            status_code=200,
+            invite_id=record.id,
+            invite_url=url,
+            invited_email=record.invited_email,
+            expires_at=record.expires_at,
         )
 
     def redeem(

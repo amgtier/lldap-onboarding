@@ -102,6 +102,17 @@ mutation DeleteUser($userId: String!) {
 }
 """
 
+_CHECK_ADMIN_USER_QUERY = """
+query CheckAdminUser($userId: String!) {
+  user(userId: $userId) {
+    id
+    groups {
+      displayName
+    }
+  }
+}
+"""
+
 
 class LLDAPClient:
     """Strictly scoped LLDAP client for onboarding only."""
@@ -363,3 +374,61 @@ class LLDAPClient:
         finally:
             # Always retire the handle after attempting rollback deletion
             self.finalize_handle(handle)
+
+    def verify_admin_credentials(self, username: str, password: str) -> bool:
+        """Verify that (username, password) authenticates to LLDAP and belongs to lldap_admin.
+
+        Never logs or retains the caller's password or JWT.
+        """
+        clean_user = (username or "").strip()
+        if not clean_user or not password:
+            return False
+        if any(ch.isspace() or ord(ch) < 32 for ch in clean_user):
+            return False
+
+        with httpx.Client(timeout=self._timeout) as client:
+            try:
+                login_resp = client.post(
+                    f"{self._http_url}/auth/simple/login",
+                    json={"username": clean_user, "password": password},
+                )
+            except httpx.TimeoutException as exc:
+                raise LLDAPTimeoutError("Timed out verifying admin credentials against LLDAP") from exc
+            except httpx.HTTPError as exc:
+                raise LLDAPAmbiguousError("HTTP transport error verifying admin credentials") from exc
+
+            if login_resp.status_code != 200:
+                return False
+            try:
+                jwt = str(login_resp.json().get("token") or "")
+            except ValueError as exc:
+                raise LLDAPAmbiguousError("LLDAP login returned invalid JSON") from exc
+            if not jwt:
+                return False
+
+            try:
+                gql_resp = client.post(
+                    f"{self._http_url}/api/graphql",
+                    headers={"Authorization": f"Bearer {jwt}"},
+                    json={"query": _CHECK_ADMIN_USER_QUERY, "variables": {"userId": clean_user}},
+                )
+            except httpx.TimeoutException as exc:
+                raise LLDAPTimeoutError("Timed out checking admin group membership in LLDAP") from exc
+            except httpx.HTTPError as exc:
+                raise LLDAPAmbiguousError("HTTP transport error checking admin group membership") from exc
+
+            if gql_resp.status_code != 200:
+                return False
+            try:
+                payload = gql_resp.json()
+            except ValueError as exc:
+                raise LLDAPAmbiguousError("LLDAP GraphQL returned invalid JSON") from exc
+
+            if payload.get("errors"):
+                return False
+            user_data = (payload.get("data") or {}).get("user") or {}
+            groups = user_data.get("groups") or []
+            return any(
+                str(g.get("displayName", "")).lower() == "lldap_admin"
+                for g in groups
+            )

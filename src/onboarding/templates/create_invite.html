@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}Create 7-Day Onboarding Invite{% endblock %}
+
+{% block content %}
+<h1>Create 7-Day Invite Link</h1>
+<p class="subtitle">
+  Sign in with an <code>lldap_admin</code> account to generate a one-time onboarding link valid for 7 days (168 hours).
+</p>
+
+{% if error_message %}
+<div class="alert alert-error" role="alert">{{ error_message }}</div>
+{% endif %}
+
+<form method="post" action="/create/new-email" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <label for="admin_username">LLDAP Admin Username</label>
+  <input
+    id="admin_username"
+    name="admin_username"
+    type="text"
+    required
+    maxlength="64"
+    value="{{ admin_username }}"
+    autocomplete="username"
+  >
+
+  <label for="admin_password">LLDAP Admin Password</label>
+  <input
+    id="admin_password"
+    name="admin_password"
+    type="password"
+    required
+    maxlength="128"
+    autocomplete="current-password"
+  >
+
+  <label for="invited_email">Forwarding Email (Optional)</label>
+  <input
+    id="invited_email"
+    name="invited_email"
+    type="email"
+    maxlength="254"
+    value="{{ invited_email }}"
+    placeholder="optional@example.com"
+    autocomplete="off"
+  >
+  <span class="hint">
+    Optional — pre-fills the user's forwarding address (cannot be <code>@{{ mail_domain }}</code>). Leave blank to let the user enter any external email.
+  </span>
+
+  <button type="submit">Create 7-Day Invite Link</button>
+</form>
+{% endblock %}

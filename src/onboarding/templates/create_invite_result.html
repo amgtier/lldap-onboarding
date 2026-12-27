@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block title %}Invite Link Created{% endblock %}
+
+{% block content %}
+<h1>7-Day Invite Link Created</h1>
+<div class="alert alert-success" role="status">
+  Share this one-time link securely with the recipient. It will not be shown again.
+</div>
+
+<label for="invite_url">One-Time Invite URL</label>
+<input
+  id="invite_url"
+  class="invite-url-box"
+  type="text"
+  readonly
+  value="{{ invite_url }}"
+>
+
+<dl class="summary">
+  <dt>Invite ID</dt>
+  <dd>{{ invite_id }}</dd>
+  <dt>Pre-filled Forwarding Email</dt>
+  <dd>{{ invited_email or "(not pre-filled)" }}</dd>
+  <dt>Expires (UTC)</dt>
+  <dd>{{ expires_at }}</dd>
+</dl>
+
+<p class="subtitle">
+  <a class="action-link" href="/create/new-email">Create another invite link</a>
+</p>
+{% endblock %}

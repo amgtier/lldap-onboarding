@@ -15,6 +15,9 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+import secrets
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -70,6 +73,52 @@ def verify_csrf_token(secret: str, invite_token: str, candidate: str) -> bool:
     return hmac.compare_digest(expected, candidate)
 
 
+_CREATE_CSRF_COOKIE = "onboarding_create_csrf"
+_CREATE_CSRF_TTL_SECONDS = 3600
+_CREATE_INVITE_TTL_HOURS = 168  # Fixed 7-day expiry for /create/new-email
+
+
+def issue_create_csrf(secret: str, *, now: int | None = None) -> tuple[str, str]:
+    ts = int(time.time()) if now is None else int(now)
+    nonce = secrets.token_urlsafe(16)
+    sig = hmac.new(
+        secret.encode("utf-8"),
+        f"create-invite-csrf:{ts}:{nonce}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return nonce, f"{ts}.{nonce}.{sig}"
+
+
+def verify_create_csrf(
+    secret: str,
+    cookie_nonce: str,
+    form_token: str,
+    *,
+    now: int | None = None,
+) -> bool:
+    if not cookie_nonce or not form_token:
+        return False
+    parts = form_token.split(".")
+    if len(parts) != 3:
+        return False
+    ts_str, nonce, sig = parts
+    if not hmac.compare_digest(cookie_nonce, nonce):
+        return False
+    try:
+        ts = int(ts_str)
+    except ValueError:
+        return False
+    current = int(time.time()) if now is None else int(now)
+    if ts > current + 60 or (current - ts) > _CREATE_CSRF_TTL_SECONDS:
+        return False
+    expected_sig = hmac.new(
+        secret.encode("utf-8"),
+        f"create-invite-csrf:{ts}:{nonce}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(expected_sig, sig)
+
+
 def _extract_origin(url_value: str) -> str | None:
     parsed = urlparse(url_value.strip())
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
@@ -105,6 +154,16 @@ def verify_request_origin(request: Request, allowed_origins: tuple[str, ...]) ->
     # Origin is absent or "null" (normal under Referrer-Policy: no-referrer) and
     # Sec-Fetch-Site is not cross-site; caller still enforces HMAC csrf_token.
     return True
+
+
+def _format_expiry_utc(raw: str | None) -> str:
+    if not raw:
+        return ""
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except ValueError:
+        return str(raw)
 
 
 def _apply_security_headers(response: Response) -> Response:
@@ -148,6 +207,26 @@ class ProvisionerHTTPClient:
             resp = client.post("/internal/check", json={"token": token})
             return resp.status_code, resp.json()
 
+    def create_invite(
+        self,
+        *,
+        admin_username: str,
+        admin_password: str,
+        invited_email: str = "",
+        ttl_hours: int = _CREATE_INVITE_TTL_HOURS,
+    ) -> tuple[int, dict[str, Any]]:
+        with self._client() as client:
+            resp = client.post(
+                "/internal/create-invite",
+                json={
+                    "admin_username": admin_username,
+                    "admin_password": admin_password,
+                    "invited_email": invited_email,
+                    "ttl_hours": ttl_hours,
+                },
+            )
+            return resp.status_code, resp.json()
+
     def redeem(
         self,
         *,
@@ -165,6 +244,26 @@ class ProvisionerHTTPClient:
                     "username": username,
                     "forward_email": forward_email,
                     "password": password,
+                },
+            )
+            return resp.status_code, resp.json()
+
+    def create_invite(
+        self,
+        *,
+        admin_username: str,
+        admin_password: str,
+        invited_email: str = "",
+        ttl_hours: int = _CREATE_INVITE_TTL_HOURS,
+    ) -> tuple[int, dict[str, Any]]:
+        with self._client() as client:
+            resp = client.post(
+                "/internal/create-invite",
+                json={
+                    "admin_username": admin_username,
+                    "admin_password": admin_password,
+                    "invited_email": invited_email,
+                    "ttl_hours": ttl_hours,
                 },
             )
             return resp.status_code, resp.json()
@@ -272,6 +371,7 @@ def create_web_app(
             csrf_token=compute_csrf_token(cfg.web_csrf_secret, token),
             username="",
             forward_email=str(data.get("invited_email") or ""),
+            expires_at=_format_expiry_utc(data.get("expires_at")),
             error_message=None,
         )
 
@@ -303,6 +403,13 @@ def create_web_app(
             )
 
         def form_error(message: str, code: int = 400) -> HTMLResponse:
+            expires_display = ""
+            try:
+                chk_code, chk_data = prov.check(token)
+                if chk_code == 200 and chk_data.get("valid"):
+                    expires_display = _format_expiry_utc(chk_data.get("expires_at"))
+            except Exception:
+                pass
             return render(
                 "invite.html",
                 status_code=code,
@@ -310,6 +417,7 @@ def create_web_app(
                 csrf_token=compute_csrf_token(cfg.web_csrf_secret, token),
                 username=username,
                 forward_email=forward_email,
+                expires_at=expires_display,
                 error_message=message,
             )
 
@@ -376,6 +484,138 @@ def create_web_app(
             "error.html",
             status_code=status_code if status_code >= 400 else 400,
             heading="Invitation Unavailable",
+            error_message=err_msg,
+        )
+
+    def _is_https_request(request: Request) -> bool:
+        return (
+            request.url.scheme == "https"
+            or (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower() == "https"
+        )
+
+    def _render_create_form(
+        request: Request,
+        *,
+        status_code: int = 200,
+        admin_username: str = "",
+        invited_email: str = "",
+        error_message: str | None = None,
+    ) -> HTMLResponse:
+        nonce, form_csrf = issue_create_csrf(cfg.web_csrf_secret)
+        resp = render(
+            "create_invite.html",
+            status_code=status_code,
+            csrf_token=form_csrf,
+            admin_username=admin_username,
+            invited_email=invited_email,
+            error_message=error_message,
+        )
+        resp.set_cookie(
+            key=_CREATE_CSRF_COOKIE,
+            value=nonce,
+            max_age=_CREATE_CSRF_TTL_SECONDS,
+            path="/create/new-email",
+            httponly=True,
+            secure=_is_https_request(request),
+            samesite="strict",
+        )
+        return resp
+
+    @app.get("/create/new-email", response_class=HTMLResponse)
+    def show_create_invite_form(request: Request) -> HTMLResponse:
+        return _render_create_form(request, status_code=200)
+
+    @app.post("/create/new-email", response_class=HTMLResponse)
+    def submit_create_invite_form(
+        request: Request,
+        csrf_token: str = Form(default=""),
+        admin_username: str = Form(default=""),
+        admin_password: str = Form(default=""),
+        invited_email: str = Form(default=""),
+    ) -> HTMLResponse:
+        cookie_nonce = request.cookies.get(_CREATE_CSRF_COOKIE, "")
+        origin_ok = verify_request_origin(request, cfg.allowed_origins)
+        csrf_ok = verify_create_csrf(cfg.web_csrf_secret, cookie_nonce, csrf_token)
+        if not origin_ok or not csrf_ok:
+            logger.warning(
+                "Rejected create-invite POST (origin_ok=%s csrf_ok=%s sec_fetch_site=%s)",
+                origin_ok,
+                csrf_ok,
+                request.headers.get("sec-fetch-site", "absent"),
+            )
+            return render(
+                "error.html",
+                status_code=403,
+                heading="Request Rejected",
+                error_message="Security verification failed. Please reload /create/new-email and try again.",
+            )
+
+        clean_admin = admin_username.strip()
+        clean_email = invited_email.strip()
+
+        if not clean_admin or not admin_password:
+            return _render_create_form(
+                request,
+                status_code=400,
+                admin_username=clean_admin,
+                invited_email=clean_email,
+                error_message="Administrator username and password are required.",
+            )
+
+        if clean_email:
+            try:
+                validate_forward_email(clean_email, mail_domain=cfg.mail_domain)
+            except ValidationError as exc:
+                return _render_create_form(
+                    request,
+                    status_code=400,
+                    admin_username=clean_admin,
+                    invited_email=clean_email,
+                    error_message=exc.message,
+                )
+
+        try:
+            status_code, data = prov.create_invite(
+                admin_username=clean_admin,
+                admin_password=admin_password,
+                invited_email=clean_email,
+                ttl_hours=_CREATE_INVITE_TTL_HOURS,
+            )
+        except httpx.TimeoutException:
+            logger.error("Provisioner timed out during create-invite")
+            return _render_create_form(
+                request,
+                status_code=504,
+                admin_username=clean_admin,
+                invited_email=clean_email,
+                error_message="Request timed out while contacting the directory. Please try again.",
+            )
+        except (httpx.HTTPError, ValueError):
+            logger.error("Provisioner transport or response error during create-invite")
+            return _render_create_form(
+                request,
+                status_code=503,
+                admin_username=clean_admin,
+                invited_email=clean_email,
+                error_message="The provisioning service is temporarily unavailable. Please try again shortly.",
+            )
+
+        if status_code == 200 and data.get("ok"):
+            return render(
+                "create_invite_result.html",
+                status_code=200,
+                invite_id=str(data.get("invite_id") or ""),
+                invite_url=str(data.get("invite_url") or ""),
+                invited_email=str(data.get("invited_email") or ""),
+                expires_at=_format_expiry_utc(data.get("expires_at")),
+            )
+
+        err_msg = str(data.get("message") or "Unable to create invite link.")
+        return _render_create_form(
+            request,
+            status_code=status_code if status_code >= 400 else 400,
+            admin_username=clean_admin,
+            invited_email=clean_email,
             error_message=err_msg,
         )
 

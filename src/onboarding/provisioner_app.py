@@ -44,6 +44,14 @@ class RedeemRequest(BaseModel):
     password: str
 
 
+class CreateInviteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    admin_username: str
+    admin_password: str
+    invited_email: str = ""
+    ttl_hours: int = 168
+
+
 def create_provisioner_app(
     config: ProvisionerConfig | None = None,
     db: InviteDB | None = None,
@@ -150,6 +158,30 @@ def create_provisioner_app(
                 "message": result.message,
                 "email": result.email,
                 "forward_email": result.forward_email,
+            },
+        )
+
+    @app.post("/internal/create-invite")
+    def create_invite(request: Request, payload: CreateInviteRequest) -> JSONResponse:
+        auth_err = _verify_internal_auth(request)
+        if auth_err is not None:
+            return auth_err
+        result = service.create_invite_as_admin(
+            admin_username=payload.admin_username,
+            admin_password=payload.admin_password,
+            invited_email=payload.invited_email,
+            ttl_hours=payload.ttl_hours,
+        )
+        return JSONResponse(
+            status_code=result.status_code,
+            content={
+                "ok": result.ok,
+                "error_code": result.error_code,
+                "message": result.message,
+                "invite_id": result.invite_id,
+                "invite_url": result.invite_url,
+                "invited_email": result.invited_email,
+                "expires_at": result.expires_at,
             },
         )
 

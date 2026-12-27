@@ -146,7 +146,7 @@ class InviteDB:
 
     def create_invite(
         self,
-        invited_email: str,
+        invited_email: str = "",
         ttl_hours: int = 48,
         *,
         now: datetime | None = None,

@@ -7,6 +7,11 @@
 <p class="subtitle">
   Mail sent to your new address is forwarded directly to your forwarding inbox (no copy is kept on the server).
 </p>
+{% if expires_at %}
+<p class="subtitle">
+  This one-time invitation link expires on <strong>{{ expires_at }}</strong>.
+</p>
+{% endif %}
 
 {% if error_message %}
 <div class="alert alert-error" role="alert">{{ error_message }}</div>

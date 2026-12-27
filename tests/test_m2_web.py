@@ -20,6 +20,7 @@ class RecordingProvisionerClient(ProvisionerHTTPClient):
         super().__init__(base_url="http://provisioner:8001", timeout_seconds=5.0)
         self.check_calls: list[str] = []
         self.redeem_calls: list[dict[str, Any]] = []
+        self.create_invite_calls: list[dict[str, Any]] = []
         self.next_check = (
             200,
             {"valid": True, "invited_email": "pilot@example.org", "expires_at": "2099-01-01T00:00:00Z"},
@@ -27,6 +28,16 @@ class RecordingProvisionerClient(ProvisionerHTTPClient):
         self.next_redeem = (
             200,
             {"ok": True, "email": "pilot01@vatroc.net", "forward_email": "pilot@example.org"},
+        )
+        self.next_create_invite = (
+            200,
+            {
+                "ok": True,
+                "invite_id": "inv_0123456789abcdef",
+                "invite_url": "https://invite.vatroc.net/mail/invite/tok_created_1week_abc",
+                "invited_email": "",
+                "expires_at": "2099-01-08T00:00:00.000000Z",
+            },
         )
 
     def check(self, token: str) -> tuple[int, dict[str, Any]]:
@@ -50,6 +61,24 @@ class RecordingProvisionerClient(ProvisionerHTTPClient):
             }
         )
         return self.next_redeem
+
+    def create_invite(
+        self,
+        *,
+        admin_username: str,
+        admin_password: str,
+        invited_email: str = "",
+        ttl_hours: int = 168,
+    ) -> tuple[int, dict[str, Any]]:
+        self.create_invite_calls.append(
+            {
+                "admin_username": admin_username,
+                "admin_password": admin_password,
+                "invited_email": invited_email,
+                "ttl_hours": ttl_hours,
+            }
+        )
+        return self.next_create_invite
 
 
 def _make_web_app(prov: RecordingProvisionerClient | None = None):
@@ -80,6 +109,7 @@ def test_security_headers_and_invite_form_rendering() -> None:
     assert "unsafe-eval" not in csp
     assert "frame-ancestors 'none'" in csp
     assert "pilot@example.org" in resp.text
+    assert "2099-01-01 00:00 UTC" in resp.text
     assert 'name="csrf_token"' in resp.text
 
 
@@ -265,3 +295,68 @@ def test_web_handles_non_json_provisioner_error_with_security_headers() -> None:
     assert "no-store" in resp.headers["cache-control"]
     assert "default-src 'none'" in resp.headers["content-security-policy"]
     assert "tok_badjson_12345" not in resp.text
+
+
+def test_create_new_email_page_csrf_and_1week_invite_flow() -> None:
+    import re
+
+    cfg, stub, client = _make_web_app()
+
+    # GET /create/new-email sets CSRF cookie + form token and security headers
+    get_resp = client.get("/create/new-email")
+    assert get_resp.status_code == 200
+    assert get_resp.headers["referrer-policy"] == "no-referrer"
+    assert "no-store" in get_resp.headers["cache-control"]
+    assert "default-src 'none'" in get_resp.headers["content-security-policy"]
+
+    csrf_match = re.search(r'name="csrf_token"\s+value="([^"]+)"', get_resp.text)
+    assert csrf_match is not None
+    csrf_val = csrf_match.group(1)
+
+    # POST with cross-site Sec-Fetch-Site rejected (403)
+    bad_site = client.post(
+        "/create/new-email",
+        headers={"Origin": "null", "Sec-Fetch-Site": "cross-site"},
+        data={
+            "csrf_token": csrf_val,
+            "admin_username": "admin",
+            "admin_password": "AdminSecretPassword123!",
+            "invited_email": "",
+        },
+    )
+    assert bad_site.status_code == 403
+    assert stub.create_invite_calls == []
+
+    # POST with forged CSRF token rejected (403)
+    bad_csrf = client.post(
+        "/create/new-email",
+        headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"},
+        data={
+            "csrf_token": "forged",
+            "admin_username": "admin",
+            "admin_password": "AdminSecretPassword123!",
+            "invited_email": "",
+        },
+    )
+    assert bad_csrf.status_code == 403
+    assert stub.create_invite_calls == []
+
+    # Valid POST with Origin: null + same-origin + optional empty email creates 168h (7-day) invite
+    secret_admin_pw = "AdminSecretPassword123!"
+    ok_resp = client.post(
+        "/create/new-email",
+        headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"},
+        data={
+            "csrf_token": csrf_val,
+            "admin_username": "admin",
+            "admin_password": secret_admin_pw,
+            "invited_email": "",
+            "ttl_hours": "99999",  # tampered TTL must be ignored; fixed to 168h
+        },
+    )
+    assert ok_resp.status_code == 200
+    assert "https://invite.vatroc.net/mail/invite/tok_created_1week_abc" in ok_resp.text
+    assert secret_admin_pw not in ok_resp.text
+    assert len(stub.create_invite_calls) == 1
+    assert stub.create_invite_calls[0]["ttl_hours"] == 168
+    assert stub.create_invite_calls[0]["invited_email"] == ""
