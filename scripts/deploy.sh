@@ -10,7 +10,7 @@ set -euo pipefail
 # Defaults (can be overridden via environment variables or interactive prompts)
 # ---------------------------------------------------------------------------
 DEFAULT_REPO="${ONBOARDING_REPO:-amgtier/lldap-onboarding}"
-DEFAULT_VERSION="${ONBOARDING_VERSION:-v0.1.0}"
+DEFAULT_VERSION="${ONBOARDING_VERSION:-v0.1.1}"
 DEFAULT_DEPLOY_DIR="${ONBOARDING_DEPLOY_DIR:-${HOME}/onboarding}"
 DEFAULT_MAILSTACK_DIR="${MAILSTACK_DIR:-${HOME}/mailstack}"
 DEFAULT_MAIL_DOMAIN="${MAIL_DOMAIN:-vatroc.net}"

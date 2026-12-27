@@ -78,21 +78,32 @@ def _extract_origin(url_value: str) -> str | None:
 
 
 def verify_request_origin(request: Request, allowed_origins: tuple[str, ...]) -> bool:
-    """Verify Origin (or fallback Referer) against ALLOWED_ORIGINS when present."""
+    """Verify Origin/Referer/Sec-Fetch-Site against ALLOWED_ORIGINS.
+
+    Note: Browsers send `Origin: null` on same-origin HTML form POSTs when the
+    document sets `Referrer-Policy: no-referrer` (per Fetch spec). In that case,
+    reject explicit cross-site requests via `Sec-Fetch-Site` and rely on the
+    mandatory invite-bound HMAC `csrf_token` verification.
+    """
     if not allowed_origins:
         return False
-    origin = request.headers.get("origin")
-    if origin:
+
+    sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+    if sec_fetch_site == "cross-site":
+        return False
+
+    origin = (request.headers.get("origin") or "").strip()
+    if origin and origin.lower() != "null":
         extracted = _extract_origin(origin)
         return extracted is not None and extracted in allowed_origins
 
-    referer = request.headers.get("referer")
+    referer = (request.headers.get("referer") or "").strip()
     if referer:
         extracted = _extract_origin(referer)
         return extracted is not None and extracted in allowed_origins
 
-    # If neither Origin nor Referer is present, allow ONLY when HMAC csrf_token also matches
-    # (Referrer-Policy: no-referrer omits Referer, and some non-browser clients omit Origin)
+    # Origin is absent or "null" (normal under Referrer-Policy: no-referrer) and
+    # Sec-Fetch-Site is not cross-site; caller still enforces HMAC csrf_token.
     return True
 
 
@@ -274,10 +285,16 @@ def create_web_app(
         password: str = Form(default=""),
         password_confirm: str = Form(default=""),
     ) -> HTMLResponse:
-        # Step 1: CSRF verification (Origin/Referer + token-bound HMAC)
-        if not verify_request_origin(request, cfg.allowed_origins) or not verify_csrf_token(
-            cfg.web_csrf_secret, token, csrf_token
-        ):
+        # Step 1: CSRF verification (Origin/Referer/Sec-Fetch-Site + token-bound HMAC)
+        origin_ok = verify_request_origin(request, cfg.allowed_origins)
+        csrf_ok = verify_csrf_token(cfg.web_csrf_secret, token, csrf_token)
+        if not origin_ok or not csrf_ok:
+            logger.warning(
+                "Rejected invite form POST (origin_ok=%s csrf_ok=%s sec_fetch_site=%s)",
+                origin_ok,
+                csrf_ok,
+                request.headers.get("sec-fetch-site", "absent"),
+            )
             return render(
                 "error.html",
                 status_code=403,

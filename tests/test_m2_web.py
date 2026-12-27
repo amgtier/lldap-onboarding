@@ -141,6 +141,50 @@ def test_csrf_rejects_bad_origin_and_bad_csrf_token() -> None:
     assert r2.status_code == 403
     assert stub.redeem_calls == []
 
+    # Real browsers with Referrer-Policy: no-referrer send Origin: null on same-origin form POST:
+    # must reject if cross-site or bad CSRF token, and succeed if same-origin + valid CSRF token.
+    r3 = client.post(
+        f"/mail/invite/{token}",
+        headers={"Origin": "null", "Sec-Fetch-Site": "cross-site"},
+        data={
+            "csrf_token": csrf,
+            "username": "pilot01",
+            "forward_email": "pilot@example.org",
+            "password": "ValidPassword12345!",
+            "password_confirm": "ValidPassword12345!",
+        },
+    )
+    assert r3.status_code == 403
+    assert stub.redeem_calls == []
+
+    r4 = client.post(
+        f"/mail/invite/{token}",
+        headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"},
+        data={
+            "csrf_token": "forged-csrf-token",
+            "username": "pilot01",
+            "forward_email": "pilot@example.org",
+            "password": "ValidPassword12345!",
+            "password_confirm": "ValidPassword12345!",
+        },
+    )
+    assert r4.status_code == 403
+    assert stub.redeem_calls == []
+
+    r5 = client.post(
+        f"/mail/invite/{token}",
+        headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"},
+        data={
+            "csrf_token": csrf,
+            "username": "pilot01",
+            "forward_email": "pilot@example.org",
+            "password": "ValidPassword12345!",
+            "password_confirm": "ValidPassword12345!",
+        },
+    )
+    assert r5.status_code == 200
+    assert len(stub.redeem_calls) == 1
+
 
 def test_tampered_extra_fields_are_ignored_and_not_forwarded() -> None:
     cfg, stub, client = _make_web_app()
