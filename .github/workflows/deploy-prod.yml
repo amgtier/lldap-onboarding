@@ -149,19 +149,30 @@ jobs:
           echo "[deploy] Target image:  ${NEW_IMAGE}"
 
           # 2. Online SQLite WAL backup before upgrading (retain last 10 backups)
-          if docker compose ps --status running provisioner >/dev/null 2>&1; then
+          # Stream via stdout because /tmp is a tmpfs mount (Docker cp cannot read tmpfs).
+          if [ -n "$(docker compose ps -q --status running provisioner 2>/dev/null)" ]; then
             umask 077
             BAK_FILE="${DEPLOY_DIR}/onboarding/backups/invites-pre-${SHORT_SHA}-$(date -u +%Y%m%dT%H%M%SZ).db"
             docker compose exec -T provisioner python -c "
-          import sqlite3
-          src = sqlite3.connect('/data/invites.db')
-          dst = sqlite3.connect('/tmp/invites.predeploy.db')
-          src.backup(dst)
-          dst.close()
-          src.close()
-          "
-            docker compose cp provisioner:/tmp/invites.predeploy.db "${BAK_FILE}"
-            docker compose exec -T provisioner rm -f /tmp/invites.predeploy.db
+          import os, shutil, sqlite3, sys
+          tmp = '/tmp/invites.predeploy.db'
+          try:
+              src = sqlite3.connect('/data/invites.db')
+              dst = sqlite3.connect(tmp)
+              src.backup(dst)
+              dst.close()
+              src.close()
+              with open(tmp, 'rb') as f:
+                  shutil.copyfileobj(f, sys.stdout.buffer)
+          finally:
+              if os.path.exists(tmp):
+                  os.remove(tmp)
+          " > "${BAK_FILE}"
+            if [ ! -s "${BAK_FILE}" ]; then
+              rm -f "${BAK_FILE}"
+              echo "ERROR: Pre-deploy SQLite backup produced an empty file." >&2
+              exit 1
+            fi
             chmod 600 "${BAK_FILE}"
             ls -1t "${DEPLOY_DIR}/onboarding/backups/"invites-pre-*.db 2>/dev/null | tail -n +11 | xargs -r rm -f
             echo "[deploy] Saved pre-deploy SQLite backup: ${BAK_FILE}"

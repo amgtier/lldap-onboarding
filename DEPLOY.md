@@ -193,15 +193,20 @@ Because SQLite runs in **WAL mode**, always use SQLite's online backup API (or `
 umask 077
 BACKUP_FILE="./onboarding-invites-$(date -u +%Y%m%dT%H%M%SZ).db"
 docker compose exec -T provisioner python -c "
-import sqlite3
-src = sqlite3.connect('/data/invites.db')
-dst = sqlite3.connect('/tmp/invites.backup.db')
-src.backup(dst)
-dst.close()
-src.close()
-"
-docker compose cp provisioner:/tmp/invites.backup.db "${BACKUP_FILE}"
-docker compose exec -T provisioner rm -f /tmp/invites.backup.db
+import os, shutil, sqlite3, sys
+tmp = '/tmp/invites.backup.db'
+try:
+    src = sqlite3.connect('/data/invites.db')
+    dst = sqlite3.connect(tmp)
+    src.backup(dst)
+    dst.close()
+    src.close()
+    with open(tmp, 'rb') as f:
+        shutil.copyfileobj(f, sys.stdout.buffer)
+finally:
+    if os.path.exists(tmp):
+        os.remove(tmp)
+" > "${BACKUP_FILE}"
 chmod 600 "${BACKUP_FILE}"
 ```
 
