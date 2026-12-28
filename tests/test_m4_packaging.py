@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 WORKFLOW_FILE = ROOT_DIR / ".github" / "workflows" / "publish-ghcr.yml"
+DEPLOY_WORKFLOW_FILE = ROOT_DIR / ".github" / "workflows" / "deploy-prod.yml"
 COMPOSE_PROD = ROOT_DIR / "docker-compose.yml"
 DEPLOY_MD = ROOT_DIR / "DEPLOY.md"
 ENV_TEST = ROOT_DIR / "testenv" / ".env.test"
@@ -37,6 +38,17 @@ class TestM4Packaging(unittest.TestCase):
             if not line.lstrip().startswith("#")
         )
         self.assertNotRegex(compose_non_comments, r":latest\b")
+
+    def test_prod_auto_deploy_workflow_hardening(self) -> None:
+        self.assertTrue(DEPLOY_WORKFLOW_FILE.is_file(), "Missing .github/workflows/deploy-prod.yml")
+        content = DEPLOY_WORKFLOW_FILE.read_text(encoding="utf-8")
+        self.assertIn("branches:\n      - prod", content)
+        self.assertIn("linux/amd64", content)
+        self.assertIn("target: runtime", content)
+        self.assertIn("prod-${SHORT_SHA}", content)
+        self.assertIn("StrictHostKeyChecking=yes", content)
+        self.assertIn("rollback()", content)
+        self.assertNotRegex(content, r":latest\b")
 
     def test_deploy_doc_covers_all_required_sections(self) -> None:
         self.assertTrue(DEPLOY_MD.is_file(), "Missing DEPLOY.md")

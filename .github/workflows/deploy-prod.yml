@@ -1,0 +1,235 @@
+name: Auto-Deploy to Production on Merge to prod
+
+on:
+  push:
+    branches:
+      - prod
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build test target and run offline unit/web/deploy-script tests
+        run: |
+          docker build --target test -t lldap-onboarding:ci-test .
+          docker run --rm --read-only --tmpfs /tmp lldap-onboarding:ci-test \
+            pytest -o cache_dir=/tmp/.pytest_cache \
+            tests/test_m1_db.py \
+            tests/test_m1_provisioner.py \
+            tests/test_m1_cli.py \
+            tests/test_m2_web.py \
+            -v
+          python3 -m unittest tests/test_deploy_script.py -v
+
+  build-and-push:
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    outputs:
+      image_ref: ${{ steps.tag.outputs.image_ref }}
+      short_sha: ${{ steps.tag.outputs.short_sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute immutable release tag (never latest)
+        id: tag
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:12}"
+          REPO_LOWER="$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          IMAGE_REF="ghcr.io/${REPO_LOWER}:prod-${SHORT_SHA}"
+          echo "short_sha=${SHORT_SHA}" >> "${GITHUB_OUTPUT}"
+          echo "image_ref=${IMAGE_REF}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push linux/amd64 runtime image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          target: runtime
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.tag.outputs.image_ref }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate required deploy secrets
+        env:
+          PROD_SSH_HOST: ${{ secrets.PROD_SSH_HOST }}
+          PROD_SSH_USER: ${{ secrets.PROD_SSH_USER }}
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+        run: |
+          for var in PROD_SSH_HOST PROD_SSH_USER PROD_SSH_KEY PROD_SSH_KNOWN_HOSTS; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required GitHub Actions secret: ${var}"
+              exit 1
+            fi
+          done
+
+      - name: Configure SSH client with pinned host key
+        env:
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${PROD_SSH_KEY}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "${PROD_SSH_KNOWN_HOSTS}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Upgrade production sidecar with backup and automatic rollback
+        env:
+          PROD_SSH_HOST: ${{ secrets.PROD_SSH_HOST }}
+          PROD_SSH_PORT: ${{ secrets.PROD_SSH_PORT || '22' }}
+          PROD_SSH_USER: ${{ secrets.PROD_SSH_USER }}
+          PROD_DEPLOY_DIR: ${{ secrets.PROD_DEPLOY_DIR || '~/onboarding' }}
+          PROD_NGINX_SITE_PATH: ${{ secrets.PROD_NGINX_SITE_PATH || '' }}
+          NEW_IMAGE: ${{ needs.build-and-push.outputs.image_ref }}
+          SHORT_SHA: ${{ needs.build-and-push.outputs.short_sha }}
+        run: |
+          SSH_OPTS=(-i ~/.ssh/deploy_key -p "${PROD_SSH_PORT}" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
+          SCP_OPTS=(-i ~/.ssh/deploy_key -P "${PROD_SSH_PORT}" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
+
+          # Copy compose & nginx config from this exact commit to a staging dir on the server
+          ssh "${SSH_OPTS[@]}" "${PROD_SSH_USER}@${PROD_SSH_HOST}" \
+            "mkdir -p ${PROD_DEPLOY_DIR}/nginx ${PROD_DEPLOY_DIR}/onboarding/backups"
+          scp "${SCP_OPTS[@]}" docker-compose.yml \
+            "${PROD_SSH_USER}@${PROD_SSH_HOST}:${PROD_DEPLOY_DIR}/docker-compose.yml.new"
+          scp "${SCP_OPTS[@]}" nginx/invite.vatroc.net.conf \
+            "${PROD_SSH_USER}@${PROD_SSH_HOST}:${PROD_DEPLOY_DIR}/nginx/invite.vatroc.net.conf.new"
+
+          # Execute atomic upgrade + healthcheck + automatic rollback on failure
+          ssh "${SSH_OPTS[@]}" "${PROD_SSH_USER}@${PROD_SSH_HOST}" \
+            "NEW_IMAGE='${NEW_IMAGE}' SHORT_SHA='${SHORT_SHA}' DEPLOY_DIR=${PROD_DEPLOY_DIR} NGINX_SITE_PATH='${PROD_NGINX_SITE_PATH}' bash -s" <<'REMOTE_EOF'
+          set -euo pipefail
+          cd "${DEPLOY_DIR}"
+
+          if [ ! -f .env ]; then
+            echo "ERROR: ${DEPLOY_DIR}/.env not found. Complete initial server setup first." >&2
+            exit 1
+          fi
+
+          # 1. Record current image for automatic rollback
+          OLD_IMAGE="$(grep '^ONBOARDING_IMAGE=' .env | head -n 1 | cut -d'=' -f2-)"
+          if [ -z "${OLD_IMAGE}" ]; then
+            echo "ERROR: ONBOARDING_IMAGE missing from .env" >&2
+            exit 1
+          fi
+          echo "[deploy] Current image: ${OLD_IMAGE}"
+          echo "[deploy] Target image:  ${NEW_IMAGE}"
+
+          # 2. Online SQLite WAL backup before upgrading (retain last 10 backups)
+          if docker compose ps --status running provisioner >/dev/null 2>&1; then
+            umask 077
+            BAK_FILE="${DEPLOY_DIR}/onboarding/backups/invites-pre-${SHORT_SHA}-$(date -u +%Y%m%dT%H%M%SZ).db"
+            docker compose exec -T provisioner python -c "
+          import sqlite3
+          src = sqlite3.connect('/data/invites.db')
+          dst = sqlite3.connect('/tmp/invites.predeploy.db')
+          src.backup(dst)
+          dst.close()
+          src.close()
+          "
+            docker compose cp provisioner:/tmp/invites.predeploy.db "${BAK_FILE}"
+            docker compose exec -T provisioner rm -f /tmp/invites.predeploy.db
+            chmod 600 "${BAK_FILE}"
+            ls -1t "${DEPLOY_DIR}/onboarding/backups/"invites-pre-*.db 2>/dev/null | tail -n +11 | xargs -r rm -f
+            echo "[deploy] Saved pre-deploy SQLite backup: ${BAK_FILE}"
+          fi
+
+          # 3. Backup docker-compose.yml and swap in new version
+          [ -f docker-compose.yml ] && cp -p docker-compose.yml docker-compose.yml.prev
+          mv docker-compose.yml.new docker-compose.yml
+          mv nginx/invite.vatroc.net.conf.new nginx/invite.vatroc.net.conf
+
+          # 4. Update ONBOARDING_IMAGE in .env (preserving all secrets and 0600 permissions)
+          cp -p .env .env.prev
+          chmod 600 .env.prev
+          awk -v img="${NEW_IMAGE}" '
+            BEGIN { replaced = 0 }
+            /^ONBOARDING_IMAGE=/ { print "ONBOARDING_IMAGE=" img; replaced = 1; next }
+            { print }
+            END { if (!replaced) print "ONBOARDING_IMAGE=" img }
+          ' .env.prev > .env.tmp
+          chmod 600 .env.tmp
+          mv .env.tmp .env
+
+          rollback() {
+            echo "[deploy] ERROR: Healthcheck failed — rolling back to ${OLD_IMAGE}!" >&2
+            mv -f .env.prev .env
+            chmod 600 .env
+            [ -f docker-compose.yml.prev ] && mv -f docker-compose.yml.prev docker-compose.yml
+            docker compose up -d || true
+            exit 1
+          }
+
+          # 5. Pull new image and restart containers
+          if ! docker compose pull || ! docker compose up -d; then
+            rollback
+          fi
+
+          # 6. Wait up to 30s for web /healthz on 127.0.0.1:8000
+          HEALTHY=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/healthz >/dev/null 2>&1; then
+              HEALTHY=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "${HEALTHY}" -ne 1 ]; then
+            docker compose logs --tail=40 provisioner web >&2 || true
+            rollback
+          fi
+
+          # 7. Optionally update Nginx config if PROD_NGINX_SITE_PATH is configured and changed
+          if [ -n "${NGINX_SITE_PATH}" ]; then
+            if ! cmp -s nginx/invite.vatroc.net.conf "${NGINX_SITE_PATH}" 2>/dev/null; then
+              if sudo -n cp nginx/invite.vatroc.net.conf "${NGINX_SITE_PATH}" \
+                && sudo -n nginx -t \
+                && sudo -n systemctl reload nginx; then
+                echo "[deploy] Updated and reloaded Nginx (${NGINX_SITE_PATH})."
+              else
+                echo "[deploy] WARN: Nginx config changed; passwordless sudo not configured — please update ${NGINX_SITE_PATH} and reload Nginx manually."
+              fi
+            fi
+          fi
+
+          rm -f .env.prev docker-compose.yml.prev
+          docker compose ps
+          echo "[deploy] Successfully deployed ${NEW_IMAGE}."
+          REMOTE_EOF
+
+      - name: Clean up SSH key
+        if: always()
+        run: rm -rf ~/.ssh/deploy_key ~/.ssh/known_hosts

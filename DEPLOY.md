@@ -265,3 +265,35 @@ To immediately disable a user's forwarding and SMTP access:
    sudo nginx -t && sudo systemctl reload nginx
    ```
 3. Existing LLDAP accounts and `docker-mailserver` forwarding continue operating normally with zero impact.
+
+---
+
+## 9. Automated Production Upgrades via GitHub Actions (`prod` Branch)
+
+Merging any branch or pull request into the **`prod`** branch triggers [`.github/workflows/deploy-prod.yml`](.github/workflows/deploy-prod.yml), which:
+1. Runs the unit/web/deploy-script test suite.
+2. Builds and pushes an immutable `linux/amd64` image tagged `ghcr.io/<owner>/<repo>:prod-<short-sha>` (never `:latest`).
+3. Takes an online SQLite WAL backup on the server (`./onboarding/backups/`).
+4. Updates `docker-compose.yml` and `ONBOARDING_IMAGE` in `.env`, pulls and restarts `provisioner` + `web`, verifies `http://127.0.0.1:8000/healthz`, and **automatically rolls back** to the previous image if the healthcheck fails.
+
+### One-Time Setup (GitHub Repository Secrets)
+
+1. Create a dedicated SSH deploy key pair on your workstation (or server) and append the public key to `~/.ssh/authorized_keys` on the production server:
+   ```bash
+   ssh-keygen -t ed25519 -C "github-actions-onboarding-deploy" -f ~/.ssh/onboarding_deploy_ed25519 -N ""
+   ```
+2. Capture your server's SSH host key (`known_hosts` entry):
+   ```bash
+   ssh-keyscan -H <your-server-host-or-ip>
+   ```
+3. In GitHub (**Settings → Secrets and variables → Actions → Repository secrets**), add:
+   - `PROD_SSH_HOST`: Server hostname or IP
+   - `PROD_SSH_USER`: SSH login user (e.g. `amgtier`, member of `docker` group)
+   - `PROD_SSH_KEY`: Contents of private key `~/.ssh/onboarding_deploy_ed25519`
+   - `PROD_SSH_KNOWN_HOSTS`: Output of `ssh-keyscan` above
+   - *(Optional)* `PROD_SSH_PORT`: SSH port (defaults to `22`)
+   - *(Optional)* `PROD_DEPLOY_DIR`: Server directory (defaults to `~/onboarding`)
+   - *(Optional)* `PROD_NGINX_SITE_PATH`: e.g. `/etc/nginx/sites-available/invite.vatroc.net.conf` (if configured with scoped passwordless sudo for copying that file, `nginx -t`, and `systemctl reload nginx`, Nginx updates automatically too)
+
+Once secrets are configured, merge `main` into `prod` (via PR or `git checkout prod && git merge main && git push origin prod`) to deploy automatically.
+
