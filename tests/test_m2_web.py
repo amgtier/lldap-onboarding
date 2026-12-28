@@ -320,6 +320,38 @@ def test_web_handles_non_json_provisioner_error_with_security_headers() -> None:
     assert "no-store" in resp.headers["cache-control"]
     assert "default-src 'none'" in resp.headers["content-security-policy"]
     assert "tok_badjson_12345" not in resp.text
+    assert 'class="staged-wizard"' not in resp.text
+
+
+@pytest.mark.parametrize("reason", ["expired", "used", "revoked", "invalid"])
+def test_revisiting_expired_or_used_invite_shows_followup_setup_guide(reason: str) -> None:
+    stub = RecordingProvisionerClient()
+    stub.next_check = (400, {"valid": False, "reason": reason})
+    _, _, client = _make_web_app(stub)
+
+    token = f"tok_{reason}_revisit_98765"
+    resp = client.get(f"/mail/invite/{token}")
+    assert resp.status_code == 400
+    assert resp.headers["referrer-policy"] == "no-referrer"
+    assert "no-store" in resp.headers["cache-control"]
+    assert "default-src 'none'" in resp.headers["content-security-policy"]
+    assert "Invitation Unavailable" in resp.text
+    assert "This invitation link is invalid, expired, or has already been used." in resp.text
+    # No registration form or leaked token on unavailable invite
+    assert "<form" not in resp.text
+    assert 'name="csrf_token"' not in resp.text
+    assert token not in resp.text
+    # Follow-up setup guide (Steps 2-4) is shown with generic placeholder
+    assert 'class="staged-wizard"' in resp.text
+    assert 'data-stage-panel="2"' in resp.text
+    assert 'data-stage-panel="3"' in resp.text
+    assert 'data-stage-panel="4"' in resp.text
+    assert "mail.vatroc.net" in resp.text
+    assert "465" in resp.text
+    assert "https://dovecote.vatroc.net/" in resp.text
+    assert 'data-copy-value="mail.vatroc.net"' in resp.text
+    assert 'data-copy-value="@vatroc.net"' in resp.text
+    assert "&lt;你的帳號&gt;@vatroc.net" in resp.text
 
 
 def test_create_new_email_page_csrf_and_1week_invite_flow() -> None:

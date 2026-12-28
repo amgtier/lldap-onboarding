@@ -10,4 +10,11 @@
 <p class="subtitle">
   If you believe this is an error, please request a new invitation link from an administrator.
 </p>
+{% if show_setup_guide %}
+<hr class="section-divider">
+<div class="tip-box">
+  <strong>已經完成帳號註冊了嗎？</strong> 雖然此邀請連結已失效（無法再次註冊），你仍可參考下方的 Gmail 寄信設定、防垃圾信篩選器與日常管理步驟。
+</div>
+{% include "_setup_guide.html" %}
+{% endif %}
 {% endblock %}

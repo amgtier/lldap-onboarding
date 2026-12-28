@@ -371,6 +371,7 @@ def create_web_app(
                 status_code=400,
                 heading="Invitation Unavailable",
                 error_message="This invitation link is invalid, expired, or has already been used.",
+                show_setup_guide=True,
             )
 
         return render(
@@ -494,6 +495,13 @@ def create_web_app(
             status_code=status_code if status_code >= 400 else 400,
             heading="Invitation Unavailable",
             error_message=err_msg,
+            show_setup_guide=err_code in {
+                "token_used",
+                "token_expired",
+                "token_invalid",
+                "token_revoked",
+                "token_claimed",
+            },
         )
 
     def _is_https_request(request: Request) -> bool:

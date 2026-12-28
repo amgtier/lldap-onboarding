@@ -50,6 +50,7 @@ class TestM4Packaging(unittest.TestCase):
         self.assertIn("rollback()", content)
         self.assertNotIn("docker compose cp", content)
         self.assertIn("shutil.copyfileobj", content)
+        self.assertIn("run_deploy </dev/null", content)
         self.assertNotRegex(content, r":latest\b")
 
     def test_deploy_doc_covers_all_required_sections(self) -> None:

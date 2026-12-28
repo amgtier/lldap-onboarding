@@ -132,6 +132,10 @@ jobs:
           ssh "${SSH_OPTS[@]}" "${PROD_SSH_USER}@${PROD_SSH_HOST}" \
             "NEW_IMAGE='${NEW_IMAGE}' SHORT_SHA='${SHORT_SHA}' DEPLOY_DIR=${PROD_DEPLOY_DIR} NGINX_SITE_PATH='${PROD_NGINX_SITE_PATH}' bash -s" <<'REMOTE_EOF'
           set -euo pipefail
+
+          # Wrap in a function invoked with </dev/null so bash reads the full script
+          # before executing, preventing `docker compose exec -T` from draining stdin.
+          run_deploy() {
           cd "${DEPLOY_DIR}"
 
           if [ ! -f .env ]; then
@@ -167,7 +171,7 @@ jobs:
           finally:
               if os.path.exists(tmp):
                   os.remove(tmp)
-          " > "${BAK_FILE}"
+          " </dev/null > "${BAK_FILE}"
             if [ ! -s "${BAK_FILE}" ]; then
               rm -f "${BAK_FILE}"
               echo "ERROR: Pre-deploy SQLite backup produced an empty file." >&2
@@ -239,6 +243,9 @@ jobs:
           rm -f .env.prev docker-compose.yml.prev
           docker compose ps
           echo "[deploy] Successfully deployed ${NEW_IMAGE}."
+          }
+
+          run_deploy </dev/null
           REMOTE_EOF
 
       - name: Clean up SSH key
