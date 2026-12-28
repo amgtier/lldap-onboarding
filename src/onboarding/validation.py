@@ -6,8 +6,8 @@ import re
 from pathlib import Path
 from typing import Iterable
 
-# Exact regex required by spec Section 4 (ASCII-only to prevent Unicode digit bypass)
-USERNAME_RE = re.compile(r"[a-z0-9](?:[a-z0-9]|[._-](?=[a-z0-9])){2,19}", re.ASCII)
+# Username regex: 2-20 lowercase ASCII chars, starting/ending alphanumeric, no consecutive separators (ASCII-only to prevent Unicode digit bypass)
+USERNAME_RE = re.compile(r"[a-z0-9](?:[a-z0-9]|[._-](?=[a-z0-9])){1,19}", re.ASCII)
 
 # Strict single-address email regex (ASCII only, no whitespace/commas/newlines/brackets)
 SINGLE_EMAIL_RE = re.compile(
@@ -75,7 +75,7 @@ def validate_username(
     if not isinstance(username, str) or not USERNAME_RE.fullmatch(username):
         raise ValidationError(
             "username",
-            "Username must be 3-20 lowercase ASCII characters (a-z, 0-9, ., _, -), "
+            "Username must be 2-20 lowercase ASCII characters (a-z, 0-9, ., _, -), "
             "starting/ending with alphanumeric and without consecutive separators.",
         )
 

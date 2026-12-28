@@ -41,6 +41,8 @@ from onboarding.validation import (
 @pytest.mark.parametrize(
     "username",
     [
+        "ab",
+        "09",
         "abc",
         "a1b",
         "john.doe",
@@ -57,7 +59,9 @@ def test_valid_usernames(username: str) -> None:
     "username",
     [
         "",
-        "ab",                  # too short (2 chars)
+        "a",                   # too short (1 char)
+        "a.",                  # 2 chars ending with separator
+        ".a",                  # 2 chars starting with separator
         "a" * 21,              # too long (21 chars)
         "Alice",               # uppercase
         ".alice",              # starts with separator

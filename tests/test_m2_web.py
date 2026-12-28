@@ -115,6 +115,8 @@ def test_security_headers_and_invite_form_rendering() -> None:
     assert 'src="/mail/static/app.js"' in resp.text
     assert 'class="stepper"' in resp.text
     assert 'name="csrf_token"' in resp.text
+    assert 'minlength="2"' in resp.text
+    assert 'pattern="[a-z0-9](?:[a-z0-9]|[._-](?=[a-z0-9])){1,19}"' in resp.text
 
     js_resp = client.get("/mail/static/app.js")
     assert js_resp.status_code == 200
